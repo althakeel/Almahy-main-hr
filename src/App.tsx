@@ -119,12 +119,12 @@ function Shell() {
               A
             </div>
             <div>
-              <p className="page-kicker">Almahy HR</p>
+              <p className="page-kicker">Almahy Legal Services</p>
               <h1>Staff & Visa Desk</h1>
             </div>
           </div>
           <p className="lead">
-            Sign in with Google to open the register, visas, leave and attendance.
+            Internal HR desk for Almahy — staff register, visas, leave and attendance.
           </p>
           {error && (
             <div className="error-box" role="alert">
@@ -238,7 +238,7 @@ function AppBody({
           </div>
           <div className="brand">
             Staff & Visa Desk
-            <span className="brand-sub">Almahy</span>
+            <span className="brand-sub">Almahy Legal</span>
           </div>
           <span className="muted">{today}</span>
           <span className={`chip ${role === 'owner' || role === 'hr' ? role : ''}`}>{roleLabel(role)}</span>

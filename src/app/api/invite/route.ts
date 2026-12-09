@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import nodemailer from 'nodemailer';
 
 export const runtime = 'nodejs';
 
@@ -38,21 +39,85 @@ function buildMessage(body: Body) {
   return { subject, text, appUrl };
 }
 
-function explainResendFailure(status: number, detail: string): string {
-  const lower = detail.toLowerCase();
-  if (
-    status === 403 ||
-    /only send testing emails to your own|verify a domain|not authorized to send/i.test(lower)
-  ) {
-    return (
-      'Resend test mode can only email the Resend account owner. ' +
-      'Verify your domain at resend.com/domains, then set INVITE_FROM_EMAIL to e.g. Almahy HR <hr@yourdomain.com> on Vercel/.env.'
-    );
+function fallbackLinks(email: string, subject: string, text: string) {
+  return {
+    mailto: `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`,
+    gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`,
+  };
+}
+
+async function sendViaSmtp(opts: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  from: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS;
+  if (!user || !pass) return { ok: false, error: 'SMTP_USER / SMTP_PASS not set' };
+
+  const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
+  const port = Number(process.env.SMTP_PORT || 587);
+  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+    });
+    await transporter.sendMail({
+      from: opts.from,
+      to: opts.to,
+      subject: opts.subject,
+      text: opts.text,
+      html: opts.html,
+    });
+    return { ok: true };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'SMTP send failed';
+    if (/Invalid login|Username and Password not accepted|EAUTH/i.test(msg)) {
+      return {
+        ok: false,
+        error:
+          'SMTP login failed for promotion@almahy.com. If this is Google Workspace, create an App Password and set SMTP_PASS to that (not the normal mailbox password).',
+      };
+    }
+    return { ok: false, error: `SMTP: ${msg.slice(0, 280)}` };
   }
-  if (status === 401 || /invalid.*api.*key|unauthorized/i.test(lower)) {
-    return 'Resend API key is invalid. Check RESEND_API_KEY on Vercel and .env.';
+}
+
+async function sendViaResend(opts: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  from: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const resendKey = process.env.RESEND_API_KEY;
+  if (!resendKey) return { ok: false, error: 'RESEND_API_KEY not set' };
+
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${resendKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: opts.from,
+      to: [opts.to],
+      subject: opts.subject,
+      text: opts.text,
+      html: opts.html,
+    }),
+  });
+  if (!r.ok) {
+    const detail = await r.text();
+    return { ok: false, error: `Resend (${r.status}): ${detail.slice(0, 220)}` };
   }
-  return `Resend (${status}): ${detail.slice(0, 280)}`;
+  return { ok: true };
 }
 
 export async function POST(req: Request) {
@@ -64,67 +129,75 @@ export async function POST(req: Request) {
     }
 
     const { subject, text, appUrl } = buildMessage({ ...body, email });
-    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;line-height:1.5;color:#1a2332">
-      <h2 style="color:#ff4a1c;margin:0 0 12px">Almahy Staff & Visa Desk</h2>
+    const html = `<div style="font-family:Montserrat,Segoe UI,Arial,sans-serif;line-height:1.5;color:#160a0a">
+      <h2 style="font-family:Georgia,serif;color:#b38d42;margin:0 0 12px">Almahy Staff & Visa Desk</h2>
       <p>You are invited to the desk.</p>
       <p><strong>Invited by:</strong> ${escapeHtml(body.invitedBy || 'Almahy HR')}<br/>
       <strong>Access:</strong> ${body.role === 'hr' ? 'HR (Editor)' : 'Employee'}
       ${body.empName ? `<br/><strong>Linked employee:</strong> ${escapeHtml(body.empName)}` : ''}</p>
-      <p><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#ff4a1c;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700">Open Staff & Visa Desk</a></p>
-      <p style="color:#5c6b7e;font-size:14px">Sign in with Google using <strong>${escapeHtml(email)}</strong>.</p>
-      <p style="color:#5c6b7e;font-size:13px">${
+      <p><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#b38d42;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Open Staff & Visa Desk</a></p>
+      <p style="color:#6b5e55;font-size:14px">Sign in with Google using <strong>${escapeHtml(email)}</strong>.</p>
+      <p style="color:#6b5e55;font-size:13px">${
         body.role === 'employee'
           ? 'Employees only see their own portal — not other staff data.'
           : 'HR can manage the register; Settings, quotas and permanent delete stay Owner-only.'
       }</p>
+      <p style="color:#9a7635;font-size:12px;margin-top:18px">Almahy Legal Services</p>
     </div>`;
 
-    const resendKey = process.env.RESEND_API_KEY;
-    const from = process.env.INVITE_FROM_EMAIL || 'Almahy HR <onboarding@resend.dev>';
+    const from =
+      process.env.INVITE_FROM_EMAIL ||
+      `Almahy HR <${process.env.SMTP_USER || 'promotion@almahy.com'}>`;
+    const links = fallbackLinks(email, subject, text);
 
-    const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-    const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-
-    if (!resendKey) {
+    // Prefer Almahy mailbox SMTP (background send)
+    if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+      const smtp = await sendViaSmtp({ to: email, subject, text, html, from });
+      if (smtp.ok) {
+        return NextResponse.json({ ok: true, sent: true, via: 'smtp', from });
+      }
+      // Fall through to Resend if configured
+      if (process.env.RESEND_API_KEY) {
+        const resend = await sendViaResend({ to: email, subject, text, html, from });
+        if (resend.ok) {
+          return NextResponse.json({ ok: true, sent: true, via: 'resend', from });
+        }
+        return NextResponse.json({
+          ok: true,
+          sent: false,
+          ...links,
+          error: `${smtp.error} | ${resend.error}`,
+          hint: 'Invite is saved. Add working SMTP on Vercel, or use Gmail manually.',
+        });
+      }
       return NextResponse.json({
         ok: true,
         sent: false,
-        mailto,
-        gmail,
-        error: 'RESEND_API_KEY is not set on this server (add it in Vercel Environment Variables).',
-        hint: 'Until Resend is configured, use Open Gmail invite and click Send.',
+        ...links,
+        error: smtp.error,
+        hint: 'Invite is saved. Fix SMTP credentials on the server, or use Gmail manually.',
       });
     }
 
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject,
-        text,
-        html,
-      }),
+    if (process.env.RESEND_API_KEY) {
+      const resend = await sendViaResend({ to: email, subject, text, html, from });
+      if (resend.ok) return NextResponse.json({ ok: true, sent: true, via: 'resend', from });
+      return NextResponse.json({
+        ok: true,
+        sent: false,
+        ...links,
+        error: resend.error,
+        hint: 'Invite is saved. Configure SMTP_USER/SMTP_PASS for promotion@almahy.com.',
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      sent: false,
+      ...links,
+      error: 'No mail transport configured (set SMTP_USER + SMTP_PASS).',
+      hint: 'Invite is saved. Configure Almahy SMTP on Vercel for background send.',
     });
-
-    if (!r.ok) {
-      const detail = await r.text();
-      const error = explainResendFailure(r.status, detail);
-      return NextResponse.json({
-        ok: true,
-        sent: false,
-        mailto,
-        gmail,
-        error,
-        hint: 'Invite is saved. Use Open Gmail invite now, or verify a Resend domain for automatic mail.',
-      });
-    }
-
-    return NextResponse.json({ ok: true, sent: true, from });
   } catch (e) {
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : 'Invite API failed' },

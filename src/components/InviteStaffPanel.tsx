@@ -219,10 +219,9 @@ export function InviteStaffPanel() {
     <div className="panel stack">
       <h3>Invite staff by email</h3>
       <p className="muted">
-        Invite is saved in Firebase and email is sent in the background via Resend (no Gmail popup).
-        With the free Resend test sender, mail only works after you verify a domain at resend.com/domains
-        and set <code>INVITE_FROM_EMAIL</code> on Vercel. Staff can still sign in with the invited Google
-        email even if the message never arrives.
+        Invite is saved in Firebase and emailed in the background from{' '}
+        <strong>promotion@almahy.com</strong> (no Gmail popup). Staff can still sign in with the invited
+        Google email even if mail is delayed.
       </p>
       <div className="form-grid">
         <label>
