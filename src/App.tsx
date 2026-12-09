@@ -17,6 +17,7 @@ import { SettingsView } from './views/SettingsView';
 import { PortalView } from './views/PortalView';
 import { buildAlerts } from './lib/visa';
 import { todayISO } from './lib/dates';
+import { claimInviteForEmail } from './lib/firestore';
 
 function roleLabel(role: string) {
   if (role === 'owner') return 'Owner';
@@ -46,8 +47,21 @@ function hashToTab(): TabId {
 }
 
 function Shell() {
-  const { user, profile, role, loading, connection, error, signInGoogle, signInGoogleRedirect, logout, isHr, isOwner, canEditHr } =
-    useAuth();
+  const {
+    user,
+    profile,
+    role,
+    loading,
+    connection,
+    error,
+    signInGoogle,
+    signInGoogleRedirect,
+    logout,
+    refreshProfile,
+    isHr,
+    isOwner,
+    canEditHr,
+  } = useAuth();
   const [tab, setTab] = useState<TabId>('alerts');
   const [openEmp, setOpenEmp] = useState<string | null>(null);
   const [leaveEmp, setLeaveEmp] = useState<string | null>(null);
@@ -135,21 +149,12 @@ function Shell() {
 
   if (role === 'none') {
     return (
-      <div className="center-screen">
-        <div className="gate-card stack">
-          <div className="brand-mark" aria-hidden>
-            A
-          </div>
-          <h1>You can&apos;t use this desk yet</h1>
-          <p className="lead">
-            Signed in as {profile?.email}. Ask the Owner to grant you <strong>HR</strong> or <strong>Employee</strong>{' '}
-            access under Staff access.
-          </p>
-          <button type="button" className="btn" onClick={() => void logout()}>
-            Sign out
-          </button>
-        </div>
-      </div>
+      <NoAccessScreen
+        email={profile?.email || user.email || ''}
+        uid={user.uid}
+        onClaimed={() => void refreshProfile()}
+        logout={logout}
+      />
     );
   }
 
@@ -331,6 +336,70 @@ function AppBody({
           />
         )}
       </main>
+    </div>
+  );
+}
+
+function NoAccessScreen({
+  email,
+  uid,
+  onClaimed,
+  logout,
+}: {
+  email: string;
+  uid: string;
+  onClaimed: () => void;
+  logout: () => Promise<void>;
+}) {
+  const [msg, setMsg] = useState('Checking for an invitation…');
+  const [busy, setBusy] = useState(true);
+
+  const tryClaim = async () => {
+    setBusy(true);
+    setMsg('Checking for an invitation…');
+    try {
+      const claimed = await claimInviteForEmail(email, uid);
+      if (claimed && claimed.role !== 'none') {
+        setMsg(`Access granted as ${claimed.role}. Opening desk…`);
+        onClaimed();
+        // Force a full refresh so role/tabs update cleanly
+        window.setTimeout(() => window.location.reload(), 400);
+        return;
+      }
+      setMsg(
+        'No pending invite for this Google email. Ask the Owner (office9.almahy@gmail.com) to invite exactly this address under Settings → Invite staff.',
+      );
+    } catch {
+      setMsg('Could not check invites (Firestore). Ask the Owner to invite this email, then try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void tryClaim();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [email, uid]);
+
+  return (
+    <div className="center-screen">
+      <div className="gate-card stack">
+        <div className="brand-mark" aria-hidden>
+          A
+        </div>
+        <h1>You can&apos;t use this desk yet</h1>
+        <p className="lead">
+          Signed in as <strong>{email}</strong>. {msg}
+        </p>
+        <div className="row">
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void tryClaim()}>
+            {busy ? 'Checking…' : 'Check invite again'}
+          </button>
+          <button type="button" className="btn" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
