@@ -124,8 +124,7 @@ function Shell() {
             </div>
           </div>
           <p className="lead">
-            Sign in with Google to open the register, visas, leave and attendance. Super admin:{' '}
-            <strong>office9.almahy@gmail.com</strong>
+            Sign in with Google to open the register, visas, leave and attendance.
           </p>
           {error && (
             <div className="error-box" role="alert">
