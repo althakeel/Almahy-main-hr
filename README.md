@@ -2,9 +2,9 @@
 
 Next.js + Firebase Auth + Firestore HR desk. Staff data stays connected from the Almahy Google Sheet (bundled snapshot + live XLSX export).
 
-## Super admin
+## Super admin / Owner
 
-`office9.almahy@gmail.com` is Owner automatically.
+`althakeel.com@gmail.com` and `office9.almahy@gmail.com` are Owner automatically (Firebase is under althakeel.com).
 
 ## Run locally
 
@@ -25,7 +25,7 @@ Open http://localhost:3000/
 ## Google Sheet
 
 - Spreadsheet ID: `1nZ90eHbxaOPVUWI1S1giuUFHICLgo2SG`
-- Share the sheet with **office9.almahy@gmail.com** (Viewer or higher)
+- Share the sheet with **althakeel.com@gmail.com** (Viewer or higher)
 - Dev startup runs `sync:sheet` so `/public/data/register-cache.json` is always fresh
 - Runtime also serves `/api/google-sheet.xlsx` for live re-import
 

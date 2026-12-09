@@ -10,7 +10,7 @@ import { getAuth } from 'firebase-admin/auth';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SA_PATH = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(ROOT, 'serviceAccount.json');
-const email = process.env.OWNER_EMAIL || 'office9.almahy@gmail.com';
+const email = process.env.OWNER_EMAIL || 'althakeel.com@gmail.com';
 
 async function main() {
   if (!email) {

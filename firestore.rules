@@ -15,7 +15,10 @@ service cloud.firestore {
     function isSuperAdmin() {
       return signedIn()
         && request.auth.token.email != null
-        && request.auth.token.email.lower() == 'office9.almahy@gmail.com';
+        && request.auth.token.email.lower() in [
+          'althakeel.com@gmail.com',
+          'office9.almahy@gmail.com'
+        ];
     }
     function isOwner() {
       return role() == 'owner' || isSuperAdmin();
