@@ -563,6 +563,21 @@ export async function revokeInvite(id: string, by: string): Promise<void> {
   await writeAudit({ by, action: 'update', path: `invites/${id}`, name: id });
 }
 
+export async function markInviteEmailResult(
+  email: string,
+  result: { sent: boolean; error?: string },
+): Promise<void> {
+  const id = email.trim().toLowerCase();
+  if (!id) return;
+  const payload: Record<string, unknown> = {
+    emailSent: result.sent,
+    emailSentAt: nowISO(),
+  };
+  if (result.error) payload.emailError = result.error.slice(0, 500);
+  else payload.emailError = '';
+  await setDoc(doc(db, 'invites', id), payload, { merge: true });
+}
+
 async function peekPendingInviteRole(email: string): Promise<InviteRole | null> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;

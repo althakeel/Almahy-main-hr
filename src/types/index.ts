@@ -66,6 +66,9 @@ export interface StaffInvite {
   createdAt: string;
   acceptedAt?: string;
   acceptedUid?: string;
+  emailSent?: boolean;
+  emailSentAt?: string;
+  emailError?: string;
 }
 
 export interface Employee {

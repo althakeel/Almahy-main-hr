@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
-import { createStaffInvite, listenInvites, revokeInvite } from '../lib/firestore';
+import {
+  createStaffInvite,
+  listenInvites,
+  markInviteEmailResult,
+  revokeInvite,
+} from '../lib/firestore';
 import type { InviteRole, StaffInvite } from '../types';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -33,6 +38,44 @@ function firestoreHint(err: unknown): string {
   return msg || 'Invite failed';
 }
 
+type MailApi = {
+  ok?: boolean;
+  sent?: boolean;
+  error?: string;
+  hint?: string;
+  gmail?: string;
+  mailto?: string;
+};
+
+async function postInviteEmail(input: {
+  email: string;
+  role: string;
+  empName?: string;
+  invitedBy: string;
+  appUrl: string;
+}): Promise<MailApi> {
+  const res = await withTimeout(
+    fetch('/api/invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+    12000,
+    'Invite email API',
+  );
+  const data = (await res.json()) as MailApi;
+  if (!res.ok && !data.ok) throw new Error(data.error || 'Invite email failed');
+  return data;
+}
+
+function gmailCompose(email: string, origin: string) {
+  const subject = encodeURIComponent('Invitation — Almahy Staff & Visa Desk');
+  const body = encodeURIComponent(
+    `You are invited to Almahy Staff & Visa Desk.\n\nOpen and sign in with Google using ${email}:\n${origin}\n\n— Almahy HR`,
+  );
+  return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${subject}&body=${body}`;
+}
+
 export function InviteStaffPanel() {
   const { user, profile, isOwner, isHr } = useAuth();
   const { employees } = useData();
@@ -45,6 +88,7 @@ export function InviteStaffPanel() {
   const [invites, setInvites] = useState<StaffInvite[]>([]);
   const [lastGmail, setLastGmail] = useState<string | null>(null);
   const [lastMailto, setLastMailto] = useState<string | null>(null);
+  const [mailingId, setMailingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isHr) return;
@@ -60,6 +104,39 @@ export function InviteStaffPanel() {
   );
 
   if (!isHr || !user) return null;
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const applyMailResult = async (clean: string, data: MailApi) => {
+    void markInviteEmailResult(clean, {
+      sent: !!data.sent,
+      error: data.sent ? undefined : data.error || data.hint,
+    }).catch(() => undefined);
+
+    if (data.sent) {
+      setLastGmail(null);
+      setLastMailto(null);
+      setNote(`Invitation emailed to ${clean}. They must sign in with that Google account.`);
+      setErr(null);
+      return;
+    }
+
+    if (data.gmail) setLastGmail(data.gmail);
+    if (data.mailto) setLastMailto(data.mailto);
+    setErr(data.error || 'Automatic email was not sent.');
+    setNote(
+      data.hint ||
+        `Invite is saved for ${clean}. Use Open Gmail invite and click Send — they can also just open the app and sign in with that Google email.`,
+    );
+    if (data.gmail) {
+      const w = window.open(data.gmail, '_blank', 'noopener,noreferrer');
+      if (!w) {
+        setNote(
+          `Invite saved for ${clean}. Popup blocked — use “Open Gmail invite” below, then Send.`,
+        );
+      }
+    }
+  };
 
   const send = async () => {
     setErr(null);
@@ -91,62 +168,27 @@ export function InviteStaffPanel() {
         'Saving invite',
       );
 
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      let data: {
-        ok?: boolean;
-        sent?: boolean;
-        error?: string;
-        gmail?: string;
-        mailto?: string;
-      } = {};
-
+      let data: MailApi = {};
       try {
-        const res = await withTimeout(
-          fetch('/api/invite', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              email: clean,
-              role,
-              empName: emp?.name || '',
-              invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
-              appUrl: origin,
-            }),
-          }),
-          8000,
-          'Invite email API',
-        );
-        data = (await res.json()) as typeof data;
-        if (!res.ok) throw new Error(data.error || 'Invite email failed');
+        data = await postInviteEmail({
+          email: clean,
+          role,
+          empName: emp?.name || '',
+          invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
+          appUrl: origin,
+        });
       } catch (apiErr) {
-        // Invite is already in Firestore — still offer a manual email path
-        const subject = encodeURIComponent('Invitation — Almahy Staff & Visa Desk');
-        const body = encodeURIComponent(
-          `You are invited to Almahy Staff & Visa Desk.\n\nOpen and sign in with Google using ${clean}:\n${origin}\n\n— Almahy HR`,
-        );
         data = {
           ok: true,
           sent: false,
-          gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(clean)}&su=${subject}&body=${body}`,
-          mailto: `mailto:${encodeURIComponent(clean)}?subject=${subject}&body=${body}`,
-          error: apiErr instanceof Error ? apiErr.message : undefined,
+          gmail: gmailCompose(clean, origin),
+          mailto: `mailto:${encodeURIComponent(clean)}`,
+          error: apiErr instanceof Error ? apiErr.message : 'Invite email API failed',
+          hint: 'Invite is saved. Open Gmail invite and click Send.',
         };
       }
 
-      if (data.sent) {
-        setNote(`Invitation emailed to ${clean}. They must sign in with that Google account.`);
-      } else {
-        if (data.gmail) setLastGmail(data.gmail);
-        if (data.mailto) setLastMailto(data.mailto);
-        setNote(
-          `Invite saved for ${clean} (pending). Open Gmail below and click Send so they receive it.`,
-        );
-        if (data.gmail) {
-          // Prefer same-tab-safe open; ignore popup blockers
-          const w = window.open(data.gmail, '_blank', 'noopener,noreferrer');
-          if (!w) setNote(`Invite saved for ${clean}. Popup blocked — use “Open Gmail invite” below.`);
-        }
-      }
+      await applyMailResult(clean, data);
       setEmail('');
       setEmpCode('');
       setRole('employee');
@@ -157,12 +199,36 @@ export function InviteStaffPanel() {
     }
   };
 
+  const resendEmail = async (invite: StaffInvite) => {
+    setErr(null);
+    setNote(null);
+    setMailingId(invite.id);
+    try {
+      const data = await postInviteEmail({
+        email: invite.email,
+        role: invite.role,
+        empName: invite.empName || '',
+        invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
+        appUrl: origin,
+      });
+      await applyMailResult(invite.email, data);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Email send failed';
+      setErr(msg);
+      setLastGmail(gmailCompose(invite.email, origin));
+      void markInviteEmailResult(invite.email, { sent: false, error: msg }).catch(() => undefined);
+    } finally {
+      setMailingId(null);
+    }
+  };
+
   return (
     <div className="panel stack">
       <h3>Invite staff by email</h3>
       <p className="muted">
-        They get an invitation, sign in with Google using that email, and only receive the role you choose.
-        Employees never see the register or other people&apos;s data — only their own portal.
+        Invite is saved in Firebase immediately. Automatic email needs a verified Resend domain.
+        Until then, use <strong>Open Gmail invite</strong> (or they can open the app and sign in with
+        the invited Google email — no email required for access).
       </p>
       <div className="form-grid">
         <label>
@@ -233,6 +299,7 @@ export function InviteStaffPanel() {
                 <th>Role</th>
                 <th>Employee</th>
                 <th>Status</th>
+                <th>Mail</th>
                 <th>Sent</th>
                 <th />
               </tr>
@@ -246,23 +313,42 @@ export function InviteStaffPanel() {
                   <td>
                     <span
                       className={`pill ${
-                        i.status === 'accepted' ? 'pill-green' : i.status === 'pending' ? 'pill-amber' : 'pill-grey'
+                        i.status === 'accepted'
+                          ? 'pill-green'
+                          : i.status === 'pending'
+                            ? 'pill-amber'
+                            : 'pill-grey'
                       }`}
                     >
                       {i.status}
                     </span>
                   </td>
+                  <td className="muted" style={{ maxWidth: 180 }}>
+                    {i.emailSent
+                      ? 'Emailed'
+                      : i.emailError
+                        ? 'Not emailed'
+                        : '—'}
+                  </td>
                   <td className="muted">{i.createdAt?.slice(0, 16).replace('T', ' ')}</td>
                   <td>
                     {i.status === 'pending' && (
                       <div className="row">
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          disabled={mailingId === i.id}
+                          onClick={() => void resendEmail(i)}
+                        >
+                          {mailingId === i.id ? 'Sending…' : 'Send email'}
+                        </button>
                         <a
                           className="btn ghost"
-                          href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(i.email)}&su=${encodeURIComponent('Invitation — Almahy Staff & Visa Desk')}&body=${encodeURIComponent(`You are invited to Almahy Staff & Visa Desk.\n\nOpen and sign in with Google using ${i.email}:\n${typeof window !== 'undefined' ? window.location.origin : ''}\n\n— Almahy HR`)}`}
+                          href={gmailCompose(i.email, origin)}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Email
+                          Gmail
                         </a>
                         <button
                           type="button"

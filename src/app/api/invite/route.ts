@@ -12,7 +12,10 @@ type Body = {
 };
 
 function buildMessage(body: Body) {
-  const appUrl = (body.appUrl || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const appUrl = (body.appUrl || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(
+    /\/$/,
+    '',
+  );
   const roleLabel = body.role === 'hr' ? 'HR (Editor)' : 'Employee';
   const subject = 'Invitation — Almahy Staff & Visa Desk';
   const lines = [
@@ -33,6 +36,23 @@ function buildMessage(body: Body) {
   ].filter(Boolean);
   const text = lines.join('\n');
   return { subject, text, appUrl };
+}
+
+function explainResendFailure(status: number, detail: string): string {
+  const lower = detail.toLowerCase();
+  if (
+    status === 403 ||
+    /only send testing emails to your own|verify a domain|not authorized to send/i.test(lower)
+  ) {
+    return (
+      'Resend test mode can only email the Resend account owner. ' +
+      'Verify your domain at resend.com/domains, then set INVITE_FROM_EMAIL to e.g. Almahy HR <hr@yourdomain.com> on Vercel/.env.'
+    );
+  }
+  if (status === 401 || /invalid.*api.*key|unauthorized/i.test(lower)) {
+    return 'Resend API key is invalid. Check RESEND_API_KEY on Vercel and .env.';
+  }
+  return `Resend (${status}): ${detail.slice(0, 280)}`;
 }
 
 export async function POST(req: Request) {
@@ -65,43 +85,46 @@ export async function POST(req: Request) {
     const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
     const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
 
-    if (resendKey) {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from,
-          to: [email],
-          subject,
-          text,
-          html,
-        }),
+    if (!resendKey) {
+      return NextResponse.json({
+        ok: true,
+        sent: false,
+        mailto,
+        gmail,
+        error: 'RESEND_API_KEY is not set on this server (add it in Vercel Environment Variables).',
+        hint: 'Until Resend is configured, use Open Gmail invite and click Send.',
       });
-      if (!r.ok) {
-        const detail = await r.text();
-        // Still return Gmail fallback so invite UX doesn't die on domain/from limits
-        return NextResponse.json({
-          ok: true,
-          sent: false,
-          mailto,
-          gmail,
-          error: `Resend: ${detail}`,
-          hint: 'Verify a domain in Resend and set INVITE_FROM_EMAIL to an address on that domain.',
-        });
-      }
-      return NextResponse.json({ ok: true, sent: true });
     }
 
-    return NextResponse.json({
-      ok: true,
-      sent: false,
-      mailto,
-      gmail,
-      hint: 'Add RESEND_API_KEY to .env for automatic email delivery.',
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from,
+        to: [email],
+        subject,
+        text,
+        html,
+      }),
     });
+
+    if (!r.ok) {
+      const detail = await r.text();
+      const error = explainResendFailure(r.status, detail);
+      return NextResponse.json({
+        ok: true,
+        sent: false,
+        mailto,
+        gmail,
+        error,
+        hint: 'Invite is saved. Use Open Gmail invite now, or verify a Resend domain for automatic mail.',
+      });
+    }
+
+    return NextResponse.json({ ok: true, sent: true, from });
   } catch (e) {
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : 'Invite API failed' },
@@ -111,5 +134,9 @@ export async function POST(req: Request) {
 }
 
 function escapeHtml(s: string) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
