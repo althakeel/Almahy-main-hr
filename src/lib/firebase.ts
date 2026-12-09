@@ -38,9 +38,9 @@ export function authErrorMessage(err: unknown): string {
 
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Google sign-in is not enabled yet. In Firebase Console → Authentication → Sign-in method, enable Google, then try again.';
+      return 'That sign-in method is not enabled. In Firebase Console → Authentication → Sign-in method, enable Google and Email/Password.';
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized. In Firebase Console → Authentication → Settings → Authorized domains, add localhost.';
+      return 'This domain is not authorized. In Firebase Console → Authentication → Settings → Authorized domains, add localhost and your Vercel domain.';
     case 'auth/popup-blocked':
       return 'The sign-in popup was blocked. Allow popups for this site, or use the redirect button.';
     case 'auth/popup-closed-by-user':
@@ -50,7 +50,21 @@ export function authErrorMessage(err: unknown): string {
     case 'auth/network-request-failed':
       return 'Network error. Check your internet connection and try again.';
     case 'auth/internal-error':
-      return 'Firebase Auth internal error. Confirm Google provider is enabled and the OAuth client is set up in Firebase Console.';
+      return 'Firebase Auth internal error. Confirm Google / Email providers are enabled in Firebase Console.';
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account is disabled. Ask an Owner to restore access.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Wrong email or password. Try again, or create an account if you were invited.';
+    case 'auth/email-already-in-use':
+      return 'An account already exists for this email. Sign in with that password (or Google), or reset it in Firebase.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Wait a moment and try again.';
     default:
       return code ? `${message} (${code})` : message;
   }

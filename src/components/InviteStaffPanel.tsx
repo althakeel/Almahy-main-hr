@@ -54,6 +54,7 @@ async function postInviteEmail(input: {
   empName?: string;
   invitedBy: string;
   appUrl: string;
+  password?: string;
 }): Promise<MailApi> {
   const res = await withTimeout(
     fetch('/api/invite', {
@@ -61,7 +62,7 @@ async function postInviteEmail(input: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     }),
-    12000,
+    15000,
     'Invite email API',
   );
   const data = (await res.json()) as MailApi;
@@ -83,6 +84,7 @@ export function InviteStaffPanel() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<InviteRole>('employee');
   const [empCode, setEmpCode] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -169,6 +171,7 @@ export function InviteStaffPanel() {
           empName: emp?.name || '',
           invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
           appUrl: origin,
+          password: password.trim() || undefined,
         });
       } catch (apiErr) {
         data = {
@@ -184,6 +187,7 @@ export function InviteStaffPanel() {
       await applyMailResult(clean, data);
       setEmail('');
       setEmpCode('');
+      setPassword('');
       setRole('employee');
     } catch (e) {
       setErr(firestoreHint(e));
@@ -256,7 +260,22 @@ export function InviteStaffPanel() {
             ))}
           </select>
         </label>
+        <label>
+          Password (optional)
+          <input
+            type="text"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Leave blank → they create their own"
+            disabled={busy}
+            autoComplete="off"
+          />
+        </label>
       </div>
+      <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
+        Optional password creates an email login and is included in the invite email. They can also use
+        Google with the same address.
+      </p>
       {err && (
         <div className="error-box" role="alert">
           {err}

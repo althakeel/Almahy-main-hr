@@ -10,11 +10,14 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { auth, authErrorMessage, googleProvider } from '../lib/firebase';
@@ -33,6 +36,8 @@ interface AuthState {
   error: string | null;
   signInGoogle: () => Promise<void>;
   signInGoogleRedirect: () => Promise<void>;
+  signInEmail: (email: string, password: string) => Promise<void>;
+  createEmailAccount: (email: string, password: string, displayName?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   isHr: boolean;
@@ -212,6 +217,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const signInEmail = async (email: string, password: string) => {
+    setError(null);
+    setConnection('waiting');
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (e) {
+      setError(authErrorMessage(e));
+      setConnection('disconnected');
+      throw e;
+    }
+  };
+
+  const createEmailAccount = async (email: string, password: string, displayName?: string) => {
+    setError(null);
+    setConnection('waiting');
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      if (displayName?.trim()) {
+        await updateProfile(cred.user, { displayName: displayName.trim() });
+      }
+    } catch (e) {
+      setError(authErrorMessage(e));
+      setConnection('disconnected');
+      throw e;
+    }
+  };
+
   const logout = async () => {
     await signOut(auth);
   };
@@ -230,6 +262,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       error,
       signInGoogle,
       signInGoogleRedirect,
+      signInEmail,
+      createEmailAccount,
       logout,
       refreshProfile,
       isHr: role === 'hr' || role === 'owner',

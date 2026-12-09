@@ -56,6 +56,8 @@ function Shell() {
     error,
     signInGoogle,
     signInGoogleRedirect,
+    signInEmail,
+    createEmailAccount,
     logout,
     refreshProfile,
     isHr,
@@ -65,6 +67,11 @@ function Shell() {
   const [tab, setTab] = useState<TabId>('alerts');
   const [openEmp, setOpenEmp] = useState<string | null>(null);
   const [leaveEmp, setLeaveEmp] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [emailAuth, setEmailAuth] = useState('');
+  const [passwordAuth, setPasswordAuth] = useState('');
+  const [displayNameAuth, setDisplayNameAuth] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
 
   useEffect(() => {
     setTab(hashToTab());
@@ -111,6 +118,21 @@ function Shell() {
   }
 
   if (!user) {
+    const submitEmailAuth = async () => {
+      setEmailBusy(true);
+      try {
+        if (authMode === 'register') {
+          await createEmailAccount(emailAuth, passwordAuth, displayNameAuth);
+        } else {
+          await signInEmail(emailAuth, passwordAuth);
+        }
+      } catch {
+        /* error shown via AuthContext */
+      } finally {
+        setEmailBusy(false);
+      }
+    };
+
     return (
       <div className="center-screen">
         <div className="gate-card stack">
@@ -124,7 +146,7 @@ function Shell() {
             </div>
           </div>
           <p className="lead">
-            Internal HR desk for Almahy — staff register, visas, leave and attendance.
+            Internal HR desk for Almahy — sign in with Google, or with email & password if you were invited.
           </p>
           {error && (
             <div className="error-box" role="alert">
@@ -137,9 +159,98 @@ function Shell() {
           <button type="button" className="btn" onClick={() => void signInGoogleRedirect()}>
             Sign in with Google (redirect)
           </button>
+
+          <div className="auth-divider" aria-hidden>
+            <span>or email & password</span>
+          </div>
+
+          <div className="row" style={{ gap: '0.35rem' }}>
+            <button
+              type="button"
+              className={`btn ghost ${authMode === 'signin' ? 'primary' : ''}`}
+              onClick={() => setAuthMode('signin')}
+              style={
+                authMode === 'signin'
+                  ? undefined
+                  : { border: '1px solid var(--line)', color: 'var(--ink-muted)' }
+              }
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setAuthMode('register')}
+              style={
+                authMode === 'register'
+                  ? {
+                      background: 'linear-gradient(165deg, #c9a353, #9a7635)',
+                      color: '#fff',
+                      border: 'transparent',
+                    }
+                  : { border: '1px solid var(--line)', color: 'var(--ink-muted)' }
+              }
+            >
+              Create account
+            </button>
+          </div>
+
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitEmailAuth();
+            }}
+          >
+            {authMode === 'register' && (
+              <label>
+                Full name
+                <input
+                  value={displayNameAuth}
+                  onChange={(e) => setDisplayNameAuth(e.target.value)}
+                  placeholder="Your name"
+                  autoComplete="name"
+                  disabled={emailBusy}
+                />
+              </label>
+            )}
+            <label>
+              Email
+              <input
+                type="email"
+                value={emailAuth}
+                onChange={(e) => setEmailAuth(e.target.value)}
+                placeholder="you@company.com"
+                autoComplete="username"
+                required
+                disabled={emailBusy}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={passwordAuth}
+                onChange={(e) => setPasswordAuth(e.target.value)}
+                placeholder={authMode === 'register' ? 'At least 6 characters' : 'Password'}
+                autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                required
+                minLength={6}
+                disabled={emailBusy}
+              />
+            </label>
+            <button type="submit" className="btn primary" disabled={emailBusy}>
+              {emailBusy
+                ? 'Please wait…'
+                : authMode === 'register'
+                  ? 'Create account'
+                  : 'Sign in with email'}
+            </button>
+          </form>
+
           <p className="muted" style={{ fontSize: '0.78rem', margin: 0 }}>
-            If sign-in fails: Firebase Console → Authentication → enable Google, and add <code>localhost</code> under
-            Authorized domains.
+            Invited staff: use the same email from your invite. Enable Email/Password in Firebase → Authentication
+            → Sign-in method.
           </p>
         </div>
       </div>
