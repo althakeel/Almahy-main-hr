@@ -10,9 +10,10 @@ type Body = {
   invitedBy?: string;
   appUrl?: string;
   token?: string;
+  password?: string;
 };
 
-function buildMessage(body: Body) {
+function buildMessage(body: Body & { password?: string }) {
   const appUrl = (body.appUrl || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(
     /\/$/,
     '',
@@ -26,8 +27,14 @@ function buildMessage(body: Body) {
     `Access: ${roleLabel}`,
     body.empName ? `Linked employee: ${body.empName}` : '',
     ``,
-    `Open the desk and sign in with Google using this email (${body.email}):`,
+    `Open the desk:`,
     appUrl,
+    ``,
+    `Sign in with either:`,
+    `• Google — use this email (${body.email})`,
+    body.password
+      ? `• Email & password — Email: ${body.email}  Password: ${body.password}`
+      : `• Email & password — create an account on the login page with this same email`,
     ``,
     body.role === 'employee'
       ? `As Employee you only see your own portal (leave, balance, check-in/out). You cannot see other staff data.`
@@ -37,6 +44,31 @@ function buildMessage(body: Body) {
   ].filter(Boolean);
   const text = lines.join('\n');
   return { subject, text, appUrl };
+}
+
+async function createFirebaseEmailUser(
+  email: string,
+  password: string,
+): Promise<{ ok: true; uid: string } | { ok: false; error: string }> {
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!apiKey) return { ok: false, error: 'Firebase API key missing' };
+  const r = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    },
+  );
+  const data = (await r.json()) as { localId?: string; error?: { message?: string } };
+  if (!r.ok) {
+    const msg = data.error?.message || 'Could not create account';
+    if (/EMAIL_EXISTS/i.test(msg)) {
+      return { ok: true, uid: 'existing' };
+    }
+    return { ok: false, error: msg };
+  }
+  return { ok: true, uid: data.localId || '' };
 }
 
 function fallbackLinks(email: string, subject: string, text: string) {
@@ -57,36 +89,52 @@ async function sendViaSmtp(opts: {
   const pass = process.env.SMTP_PASS;
   if (!user || !pass) return { ok: false, error: 'SMTP_USER / SMTP_PASS not set' };
 
-  const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
-  const port = Number(process.env.SMTP_PORT || 587);
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+  const host = process.env.SMTP_HOST?.trim() || 'mail.almahy.com';
+  const configuredPort = Number(process.env.SMTP_PORT || 465);
+  // Almahy mailbox is hosted on mail.almahy.com (cPanel). Try SSL 465 then STARTTLS 587.
+  const attempts: { port: number; secure: boolean }[] = [
+    {
+      port: configuredPort,
+      secure: process.env.SMTP_SECURE === 'true' || configuredPort === 465,
+    },
+    { port: 465, secure: true },
+    { port: 587, secure: false },
+  ].filter(
+    (a, i, arr) => arr.findIndex((b) => b.port === a.port && b.secure === a.secure) === i,
+  );
 
-  try {
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-    });
-    await transporter.sendMail({
-      from: opts.from,
-      to: opts.to,
-      subject: opts.subject,
-      text: opts.text,
-      html: opts.html,
-    });
-    return { ok: true };
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : 'SMTP send failed';
-    if (/Invalid login|Username and Password not accepted|EAUTH/i.test(msg)) {
-      return {
-        ok: false,
-        error:
-          'SMTP login failed for promotion@almahy.com. If this is Google Workspace, create an App Password and set SMTP_PASS to that (not the normal mailbox password).',
-      };
+  const errors: string[] = [];
+  for (const attempt of attempts) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host,
+        port: attempt.port,
+        secure: attempt.secure,
+        auth: { user, pass },
+        tls: { rejectUnauthorized: false },
+      });
+      await transporter.sendMail({
+        from: opts.from,
+        to: opts.to,
+        subject: opts.subject,
+        text: opts.text,
+        html: opts.html,
+      });
+      return { ok: true };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'SMTP send failed';
+      errors.push(`${host}:${attempt.port} → ${msg}`);
     }
-    return { ok: false, error: `SMTP: ${msg.slice(0, 280)}` };
   }
+
+  const joined = errors.join(' | ').slice(0, 400);
+  if (/Invalid login|Username and Password not accepted|EAUTH|535/i.test(joined)) {
+    return {
+      ok: false,
+      error: `SMTP login failed for ${user} on ${host}. Check SMTP_USER / SMTP_PASS on Vercel (cPanel mailbox password).`,
+    };
+  }
+  return { ok: false, error: `SMTP failed (${host}): ${joined}` };
 }
 
 async function sendViaResend(opts: {
@@ -128,7 +176,33 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Invalid email' }, { status: 400 });
     }
 
-    const { subject, text, appUrl } = buildMessage({ ...body, email });
+    const password = (body.password || '').trim();
+    let accountNote: string | undefined;
+    if (password) {
+      if (password.length < 6) {
+        return NextResponse.json(
+          { ok: false, error: 'Password must be at least 6 characters' },
+          { status: 400 },
+        );
+      }
+      const created = await createFirebaseEmailUser(email, password);
+      if (!created.ok) {
+        return NextResponse.json(
+          { ok: false, error: `Could not create login: ${created.error}` },
+          { status: 400 },
+        );
+      }
+      accountNote =
+        created.uid === 'existing'
+          ? 'Account already existed — password was not changed. They can sign in with the existing password or Google.'
+          : 'Email/password account created.';
+    }
+
+    const { subject, text, appUrl } = buildMessage({
+      ...body,
+      email,
+      password: password || undefined,
+    });
     const html = `<div style="font-family:Montserrat,Segoe UI,Arial,sans-serif;line-height:1.5;color:#160a0a">
       <h2 style="font-family:Georgia,serif;color:#b38d42;margin:0 0 12px">Almahy Staff & Visa Desk</h2>
       <p>You are invited to the desk.</p>
@@ -136,7 +210,18 @@ export async function POST(req: Request) {
       <strong>Access:</strong> ${body.role === 'hr' ? 'HR (Editor)' : 'Employee'}
       ${body.empName ? `<br/><strong>Linked employee:</strong> ${escapeHtml(body.empName)}` : ''}</p>
       <p><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#b38d42;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Open Staff & Visa Desk</a></p>
-      <p style="color:#6b5e55;font-size:14px">Sign in with Google using <strong>${escapeHtml(email)}</strong>.</p>
+      <p style="color:#6b5e55;font-size:14px">
+        Sign in with <strong>Google</strong> using <strong>${escapeHtml(email)}</strong>,
+        or with <strong>email &amp; password</strong> on the login page.
+      </p>
+      ${
+        password
+          ? `<p style="background:#f7f2ea;border:1px solid #e2d6c4;padding:12px 14px;border-radius:8px;font-size:14px">
+              <strong>Email:</strong> ${escapeHtml(email)}<br/>
+              <strong>Password:</strong> ${escapeHtml(password)}
+            </p>`
+          : `<p style="color:#6b5e55;font-size:13px">If you do not have a password yet, choose <strong>Create account</strong> and use this same email.</p>`
+      }
       <p style="color:#6b5e55;font-size:13px">${
         body.role === 'employee'
           ? 'Employees only see their own portal — not other staff data.'
@@ -150,44 +235,43 @@ export async function POST(req: Request) {
       `Almahy HR <${process.env.SMTP_USER || 'promotion@almahy.com'}>`;
     const links = fallbackLinks(email, subject, text);
 
-    // Prefer Almahy mailbox SMTP (background send)
+    // Almahy mailbox SMTP only — do not fall back to Resend test mode (403 for other recipients)
     if (process.env.SMTP_USER && process.env.SMTP_PASS) {
       const smtp = await sendViaSmtp({ to: email, subject, text, html, from });
       if (smtp.ok) {
-        return NextResponse.json({ ok: true, sent: true, via: 'smtp', from });
-      }
-      // Fall through to Resend if configured
-      if (process.env.RESEND_API_KEY) {
-        const resend = await sendViaResend({ to: email, subject, text, html, from });
-        if (resend.ok) {
-          return NextResponse.json({ ok: true, sent: true, via: 'resend', from });
-        }
-        return NextResponse.json({
-          ok: true,
-          sent: false,
-          ...links,
-          error: `${smtp.error} | ${resend.error}`,
-          hint: 'Invite is saved. Add working SMTP on Vercel, or use Gmail manually.',
-        });
+        return NextResponse.json({ ok: true, sent: true, via: 'smtp', from, accountNote });
       }
       return NextResponse.json({
         ok: true,
         sent: false,
         ...links,
         error: smtp.error,
-        hint: 'Invite is saved. Fix SMTP credentials on the server, or use Gmail manually.',
+        hint: 'Invite is saved. Fix SMTP on Vercel (mail.almahy.com, port 465 SSL), then Resend again.',
       });
     }
 
+    // Resend only if SMTP is not configured at all
     if (process.env.RESEND_API_KEY) {
-      const resend = await sendViaResend({ to: email, subject, text, html, from });
-      if (resend.ok) return NextResponse.json({ ok: true, sent: true, via: 'resend', from });
+      const resendFrom =
+        process.env.INVITE_FROM_EMAIL && !/resend\.dev/i.test(process.env.INVITE_FROM_EMAIL)
+          ? process.env.INVITE_FROM_EMAIL
+          : from;
+      const resend = await sendViaResend({
+        to: email,
+        subject,
+        text,
+        html,
+        from: resendFrom,
+      });
+      if (resend.ok) {
+        return NextResponse.json({ ok: true, sent: true, via: 'resend', from: resendFrom, accountNote });
+      }
       return NextResponse.json({
         ok: true,
         sent: false,
         ...links,
         error: resend.error,
-        hint: 'Invite is saved. Configure SMTP_USER/SMTP_PASS for promotion@almahy.com.',
+        hint: 'Configure SMTP_USER/SMTP_PASS for promotion@almahy.com on Vercel — Resend test mode cannot email other people.',
       });
     }
 
