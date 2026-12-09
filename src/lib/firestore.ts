@@ -563,6 +563,11 @@ export async function revokeInvite(id: string, by: string): Promise<void> {
   await writeAudit({ by, action: 'update', path: `invites/${id}`, name: id });
 }
 
+export async function deleteInvite(id: string, by: string): Promise<void> {
+  await deleteDoc(doc(db, 'invites', id));
+  void writeAudit({ by, action: 'delete', path: `invites/${id}`, name: id }).catch(() => undefined);
+}
+
 export async function markInviteEmailResult(
   email: string,
   result: { sent: boolean; error?: string },

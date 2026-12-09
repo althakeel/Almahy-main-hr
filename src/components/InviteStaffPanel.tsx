@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import {
   createStaffInvite,
+  deleteInvite,
   listenInvites,
   markInviteEmailResult,
   revokeInvite,
@@ -332,33 +333,53 @@ export function InviteStaffPanel() {
                   </td>
                   <td className="muted">{i.createdAt?.slice(0, 16).replace('T', ' ')}</td>
                   <td>
-                    {i.status === 'pending' && (
-                      <div className="row">
-                        <button
-                          type="button"
-                          className="btn ghost"
-                          disabled={mailingId === i.id}
-                          onClick={() => void resendEmail(i)}
-                        >
-                          {mailingId === i.id ? 'Sending…' : 'Send email'}
-                        </button>
-                        <a
-                          className="btn ghost"
-                          href={gmailCompose(i.email, origin)}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Gmail
-                        </a>
-                        <button
-                          type="button"
-                          className="btn ghost"
-                          onClick={() => void revokeInvite(i.id, user.uid)}
-                        >
-                          Revoke
-                        </button>
-                      </div>
-                    )}
+                    <div className="row">
+                      {i.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn ghost"
+                            disabled={mailingId === i.id}
+                            onClick={() => void resendEmail(i)}
+                          >
+                            {mailingId === i.id ? 'Sending…' : 'Resend'}
+                          </button>
+                          <a
+                            className="btn ghost"
+                            href={gmailCompose(i.email, origin)}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Gmail
+                          </a>
+                          <button
+                            type="button"
+                            className="btn ghost"
+                            onClick={() => void revokeInvite(i.id, user.uid)}
+                          >
+                            Revoke
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        onClick={() => {
+                          if (
+                            !window.confirm(
+                              `Delete invite for ${i.email}? They will need a new invite to sign in.`,
+                            )
+                          ) {
+                            return;
+                          }
+                          void deleteInvite(i.id, user.uid).catch((e) =>
+                            setErr(firestoreHint(e)),
+                          );
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
