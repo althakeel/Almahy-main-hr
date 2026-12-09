@@ -117,26 +117,18 @@ export function InviteStaffPanel() {
     if (data.sent) {
       setLastGmail(null);
       setLastMailto(null);
-      setNote(`Invitation emailed to ${clean}. They must sign in with that Google account.`);
+      setNote(`Invitation emailed in the background to ${clean}. They sign in with that Google account.`);
       setErr(null);
       return;
     }
 
+    // Keep email in the background only — never auto-open Gmail compose.
     if (data.gmail) setLastGmail(data.gmail);
     if (data.mailto) setLastMailto(data.mailto);
-    setErr(data.error || 'Automatic email was not sent.');
+    setErr(data.error || 'Background email failed (Resend).');
     setNote(
-      data.hint ||
-        `Invite is saved for ${clean}. Use Open Gmail invite and click Send — they can also just open the app and sign in with that Google email.`,
+      `Invite saved for ${clean}. Auto-send needs a verified Resend domain. Until then they can open the app and sign in with ${clean} (no email needed), or click Gmail below to send manually.`,
     );
-    if (data.gmail) {
-      const w = window.open(data.gmail, '_blank', 'noopener,noreferrer');
-      if (!w) {
-        setNote(
-          `Invite saved for ${clean}. Popup blocked — use “Open Gmail invite” below, then Send.`,
-        );
-      }
-    }
   };
 
   const send = async () => {
@@ -227,9 +219,10 @@ export function InviteStaffPanel() {
     <div className="panel stack">
       <h3>Invite staff by email</h3>
       <p className="muted">
-        Invite is saved in Firebase immediately. Automatic email needs a verified Resend domain.
-        Until then, use <strong>Open Gmail invite</strong> (or they can open the app and sign in with
-        the invited Google email — no email required for access).
+        Invite is saved in Firebase and email is sent in the background via Resend (no Gmail popup).
+        With the free Resend test sender, mail only works after you verify a domain at resend.com/domains
+        and set <code>INVITE_FROM_EMAIL</code> on Vercel. Staff can still sign in with the invited Google
+        email even if the message never arrives.
       </p>
       <div className="form-grid">
         <label>
