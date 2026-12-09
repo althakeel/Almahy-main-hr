@@ -78,14 +78,20 @@ function fallbackProfile(u: User): UserProfile {
 
 async function hydrateUser(u: User): Promise<UserProfile> {
   const profile = await withTimeout(
-    ensureUserSkeleton(u.uid, u.email || '', u.displayName || u.email || 'User', u.photoURL || undefined),
-    5000,
+    ensureUserSkeleton(
+      u.uid,
+      u.email || '',
+      u.displayName || u.email || 'User',
+      u.photoURL || undefined,
+    ),
+    8000,
     'Firestore profile',
   );
   try {
     if (profile.role === 'owner' || isSuperAdminEmail(u.email)) {
-      // Don't block sign-in UI on config seed
-      void withTimeout(seedConfigIfMissing(), 4000, 'Config seed').catch((e) => console.warn('Config seed skipped', e));
+      void withTimeout(seedConfigIfMissing(), 4000, 'Config seed').catch((e) =>
+        console.warn('Config seed skipped', e),
+      );
     }
   } catch (e) {
     console.warn('Config seed skipped', e);
@@ -123,12 +129,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     };
 
-    // Hard escape — never stay on Connecting
+    // Only escape if auth never becomes ready (not during normal restore)
     const failSafe = window.setTimeout(() => {
-      finishLoading();
-      setConnection((c) => (c === 'waiting' ? 'disconnected' : c));
-      setError((prev) => prev || 'Connection is slow. You can still sign in with Google.');
-    }, 2500);
+      if (!auth.currentUser) {
+        finishLoading();
+        setConnection((c) => (c === 'waiting' ? 'disconnected' : c));
+      }
+    }, 12000);
 
     void getRedirectResult(auth).catch((e) => {
       if (!cancelled) setError(authErrorMessage(e));
@@ -137,18 +144,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let unsub: () => void = () => undefined;
     try {
       unsub = onAuthStateChanged(auth, (u) => {
-        setUser(u);
-        finishLoading();
-        window.clearTimeout(failSafe);
+        if (cancelled) return;
 
         if (!u) {
+          setUser(null);
           setProfile(null);
           setConnection('disconnected');
+          finishLoading();
+          window.clearTimeout(failSafe);
           return;
         }
 
-        setProfile((prev) => prev || fallbackProfile(u));
+        // Stay on Connecting until Firestore role/invite is resolved —
+        // avoids flashing login / no-access then bouncing back in.
+        setUser(u);
         setConnection('waiting');
+        setError(null);
 
         void hydrateUser(u)
           .then((p) => {
@@ -156,17 +167,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setProfile(p);
             setConnection('live');
             setError(null);
+            finishLoading();
+            window.clearTimeout(failSafe);
           })
           .catch((e) => {
             if (cancelled) return;
             console.error(e);
-            setProfile(fallbackProfile(u));
+            const fb = fallbackProfile(u);
+            setProfile(fb);
             setConnection('live');
             setError(
               isSuperAdminEmail(u.email)
-                ? 'Signed in as Owner. Firestore profile sync pending — publish firestore.rules and ensure Firestore exists.'
+                ? 'Signed in as Owner. Firestore profile sync pending — publish firestore.rules.'
                 : authErrorMessage(e),
             );
+            finishLoading();
+            window.clearTimeout(failSafe);
           });
       });
     } catch (e) {
@@ -190,7 +206,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (e) {
-      const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: string }).code) : '';
+      const code =
+        typeof e === 'object' && e && 'code' in e ? String((e as { code: string }).code) : '';
       if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
         try {
           await signInWithRedirect(auth, googleProvider);
@@ -220,11 +237,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInEmail = async (email: string, password: string) => {
     setError(null);
     setConnection('waiting');
+    setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (e) {
       setError(authErrorMessage(e));
       setConnection('disconnected');
+      setLoading(false);
       throw e;
     }
   };
@@ -232,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const createEmailAccount = async (email: string, password: string, displayName?: string) => {
     setError(null);
     setConnection('waiting');
+    setLoading(true);
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       if (displayName?.trim()) {
@@ -240,6 +260,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setError(authErrorMessage(e));
       setConnection('disconnected');
+      setLoading(false);
       throw e;
     }
   };

@@ -475,7 +475,6 @@ function NoAccessScreen({
       if (claimed && claimed.role !== 'none') {
         setMsg(`Access granted as ${claimed.role}. Opening desk…`);
         onClaimed();
-        window.setTimeout(() => window.location.reload(), 400);
         return;
       }
       setMsg(

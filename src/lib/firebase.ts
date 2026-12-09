@@ -1,5 +1,10 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+} from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 
@@ -27,6 +32,9 @@ googleProvider.addScope('email');
 googleProvider.addScope('profile');
 
 if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch((e) =>
+    console.warn('Auth persistence', e),
+  );
   void isSupported().then((ok) => {
     if (ok && firebaseConfig.measurementId) getAnalytics(app);
   });
