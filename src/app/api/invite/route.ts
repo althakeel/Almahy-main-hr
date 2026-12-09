@@ -62,6 +62,9 @@ export async function POST(req: Request) {
     const resendKey = process.env.RESEND_API_KEY;
     const from = process.env.INVITE_FROM_EMAIL || 'Almahy HR <onboarding@resend.dev>';
 
+    const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+    const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+
     if (resendKey) {
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -79,20 +82,25 @@ export async function POST(req: Request) {
       });
       if (!r.ok) {
         const detail = await r.text();
-        return NextResponse.json({ ok: false, error: `Email provider error: ${detail}` }, { status: 502 });
+        // Still return Gmail fallback so invite UX doesn't die on domain/from limits
+        return NextResponse.json({
+          ok: true,
+          sent: false,
+          mailto,
+          gmail,
+          error: `Resend: ${detail}`,
+          hint: 'Verify a domain in Resend and set INVITE_FROM_EMAIL to an address on that domain.',
+        });
       }
       return NextResponse.json({ ok: true, sent: true });
     }
-
-    const mailto = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-    const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
 
     return NextResponse.json({
       ok: true,
       sent: false,
       mailto,
       gmail,
-      hint: 'Add RESEND_API_KEY to .env for automatic email delivery. Until then Gmail compose opens so you can Send.',
+      hint: 'Add RESEND_API_KEY to .env for automatic email delivery.',
     });
   } catch (e) {
     return NextResponse.json(

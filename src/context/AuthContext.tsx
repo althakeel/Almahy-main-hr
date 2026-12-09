@@ -74,12 +74,13 @@ function fallbackProfile(u: User): UserProfile {
 async function hydrateUser(u: User): Promise<UserProfile> {
   const profile = await withTimeout(
     ensureUserSkeleton(u.uid, u.email || '', u.displayName || u.email || 'User', u.photoURL || undefined),
-    8000,
+    5000,
     'Firestore profile',
   );
   try {
     if (profile.role === 'owner' || isSuperAdminEmail(u.email)) {
-      await withTimeout(seedConfigIfMissing(), 5000, 'Config seed');
+      // Don't block sign-in UI on config seed
+      void withTimeout(seedConfigIfMissing(), 4000, 'Config seed').catch((e) => console.warn('Config seed skipped', e));
     }
   } catch (e) {
     console.warn('Config seed skipped', e);
@@ -109,58 +110,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    let settled = false;
 
-    // Never leave the UI on "Connecting…" forever
-    const failSafe = setTimeout(() => {
-      if (cancelled) return;
+    const finishLoading = () => {
+      if (cancelled || settled) return;
+      settled = true;
       setLoading(false);
+    };
+
+    // Hard escape — never stay on Connecting
+    const failSafe = window.setTimeout(() => {
+      finishLoading();
       setConnection((c) => (c === 'waiting' ? 'disconnected' : c));
       setError((prev) => prev || 'Connection is slow. You can still sign in with Google.');
-    }, 6000);
+    }, 2500);
 
     void getRedirectResult(auth).catch((e) => {
       if (!cancelled) setError(authErrorMessage(e));
     });
 
-    const unsub = onAuthStateChanged(auth, (u) => {
-      // Auth state known → leave Connecting immediately
-      setUser(u);
-      setLoading(false);
-      clearTimeout(failSafe);
+    let unsub = () => undefined;
+    try {
+      unsub = onAuthStateChanged(auth, (u) => {
+        setUser(u);
+        finishLoading();
+        window.clearTimeout(failSafe);
 
-      if (!u) {
-        setProfile(null);
-        setConnection('disconnected');
-        return;
-      }
+        if (!u) {
+          setProfile(null);
+          setConnection('disconnected');
+          return;
+        }
 
-      // Show a usable profile right away (especially Owner email)
-      setProfile((prev) => prev || fallbackProfile(u));
-      setConnection('waiting');
+        setProfile((prev) => prev || fallbackProfile(u));
+        setConnection('waiting');
 
-      void hydrateUser(u)
-        .then((p) => {
-          if (cancelled) return;
-          setProfile(p);
-          setConnection('live');
-          setError(null);
-        })
-        .catch((e) => {
-          if (cancelled) return;
-          console.error(e);
-          setProfile(fallbackProfile(u));
-          setConnection('live');
-          setError(
-            isSuperAdminEmail(u.email)
-              ? 'Signed in as Owner. Firestore profile sync pending — check Firestore is created and rules are published.'
-              : authErrorMessage(e),
-          );
-        });
-    });
+        void hydrateUser(u)
+          .then((p) => {
+            if (cancelled) return;
+            setProfile(p);
+            setConnection('live');
+            setError(null);
+          })
+          .catch((e) => {
+            if (cancelled) return;
+            console.error(e);
+            setProfile(fallbackProfile(u));
+            setConnection('live');
+            setError(
+              isSuperAdminEmail(u.email)
+                ? 'Signed in as Owner. Firestore profile sync pending — publish firestore.rules and ensure Firestore exists.'
+                : authErrorMessage(e),
+            );
+          });
+      });
+    } catch (e) {
+      console.error(e);
+      finishLoading();
+      setConnection('disconnected');
+      setError(authErrorMessage(e));
+      window.clearTimeout(failSafe);
+    }
 
     return () => {
       cancelled = true;
-      clearTimeout(failSafe);
+      window.clearTimeout(failSafe);
       unsub();
     };
   }, []);

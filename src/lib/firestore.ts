@@ -38,6 +38,22 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
   return snap.exists() ? (snap.data() as UserProfile) : null;
 }
 
+function raceMs<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(null);
+      },
+    );
+  });
+}
+
 export async function ensureUserSkeleton(
   uid: string,
   email: string,
@@ -64,7 +80,7 @@ export async function ensureUserSkeleton(
     await updateDoc(ref, patch as any);
     let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
     if (!asOwner && (role === 'none' || !role)) {
-      const claimed = await claimInviteForEmail(email, uid);
+      const claimed = await raceMs(claimInviteForEmail(email, uid), 2500);
       if (claimed) return claimed;
     }
     return {
@@ -77,7 +93,7 @@ export async function ensureUserSkeleton(
     } as UserProfile;
   }
 
-  const invitedRole = asOwner ? null : await peekPendingInviteRole(email);
+  const invitedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 2000);
   const profile: UserProfile = {
     uid,
     email,
@@ -88,14 +104,13 @@ export async function ensureUserSkeleton(
     updatedAt: nowISO(),
   };
   await setDoc(ref, profile);
-  await setDoc(
+  void setDoc(
     doc(db, 'portal', uid),
     { joinedAt: nowISO(), seenAt: nowISO() } satisfies PortalDoc,
     { merge: true },
-  );
+  ).catch(() => undefined);
   if (invitedRole) {
-    await linkInviteEmployee(email, uid);
-    await markInviteAccepted(email, uid);
+    void linkInviteEmployee(email, uid).then(() => markInviteAccepted(email, uid)).catch(() => undefined);
   }
   return profile;
 }
@@ -475,7 +490,8 @@ export async function createStaffInvite(input: {
     createdAt: nowISO(),
   };
   await setDoc(doc(db, 'invites', id), invite, { merge: true });
-  await writeAudit({
+  // Never block invite UX on slow audit writes
+  void writeAudit({
     by: input.by,
     action: 'create',
     path: `invites/${id}`,
@@ -484,7 +500,7 @@ export async function createStaffInvite(input: {
       { field: 'role', from: null, to: input.role },
       { field: 'empCode', from: null, to: input.empCode || '' },
     ],
-  });
+  }).catch(() => undefined);
   return invite;
 }
 
