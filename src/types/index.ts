@@ -50,6 +50,24 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+export type InviteRole = 'hr' | 'employee';
+export type InviteStatus = 'pending' | 'accepted' | 'revoked';
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  role: InviteRole;
+  empCode?: string;
+  empName?: string;
+  token: string;
+  status: InviteStatus;
+  invitedBy: string;
+  invitedByEmail?: string;
+  createdAt: string;
+  acceptedAt?: string;
+  acceptedUid?: string;
+}
+
 export interface Employee {
   code: string;
   name: string;

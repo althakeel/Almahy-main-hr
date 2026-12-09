@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { saveConfig } from '../lib/firestore';
 import { SheetImportPanel } from '../components/SheetImportPanel';
+import { InviteStaffPanel } from '../components/InviteStaffPanel';
 import type { AppConfig, CountMode } from '../types';
 
 function linesToList(text: string): string[] {
@@ -29,9 +30,25 @@ export function SettingsView() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  if (!isOwner) {
+    return (
+      <div className="stack">
+        <h2>Settings</h2>
+        <div className="panel">
+          <p className="muted">
+            Settings, visa quotas and permanent delete are Owner-only. Ask the Owner if something needs changing.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="stack">
-      <h2>Settings {readOnly && <span className="muted">(read-only for HR)</span>}</h2>
+      <p className="page-kicker">Owner</p>
+      <h2>Settings</h2>
+
+      <InviteStaffPanel />
 
       <div className="panel stack">
         <h3>Alert windows (days)</h3>

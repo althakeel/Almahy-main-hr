@@ -46,7 +46,7 @@ function hashToTab(): TabId {
 }
 
 function Shell() {
-  const { user, profile, role, loading, connection, error, signInGoogle, signInGoogleRedirect, logout, isHr, canEditHr } =
+  const { user, profile, role, loading, connection, error, signInGoogle, signInGoogleRedirect, logout, isHr, isOwner, canEditHr } =
     useAuth();
   const [tab, setTab] = useState<TabId>('alerts');
   const [openEmp, setOpenEmp] = useState<string | null>(null);
@@ -63,6 +63,14 @@ function Shell() {
     if (role === 'employee' && tab !== 'portal') {
       location.hash = 'portal';
       setTab('portal');
+    }
+  }, [role, tab]);
+
+  // HR cannot open Owner-only areas even via URL hash
+  useEffect(() => {
+    if (role === 'hr' && (tab === 'setup' || tab === 'quotas')) {
+      location.hash = 'alerts';
+      setTab('alerts');
     }
   }, [role, tab]);
 
@@ -157,6 +165,7 @@ function Shell() {
         connection={connection}
         role={role}
         isHr={isHr}
+        isOwner={isOwner}
         canEditHr={canEditHr}
         logout={logout}
         today={todayISO()}
@@ -175,6 +184,7 @@ function AppBody({
   connection,
   role,
   isHr,
+  isOwner,
   canEditHr,
   logout,
   today,
@@ -188,6 +198,7 @@ function AppBody({
   connection: string;
   role: string;
   isHr: boolean;
+  isOwner: boolean;
   canEditHr: boolean;
   logout: () => Promise<void>;
   today: string;
@@ -203,11 +214,11 @@ function AppBody({
     { id: 'leaves', label: 'Leaves' },
     { id: 'attendance', label: 'Attendance' },
     { id: 'overview', label: 'Overview' },
-    { id: 'quotas', label: 'Visa quotas' },
+    ...(isOwner ? [{ id: 'quotas' as TabId, label: 'Visa quotas' }] : []),
     { id: 'family', label: 'Family' },
     { id: 'activity', label: 'Activity' },
     { id: 'access', label: 'Staff access' },
-    { id: 'setup', label: 'Settings' },
+    ...(isOwner ? [{ id: 'setup' as TabId, label: 'Settings' }] : []),
   ];
 
   const sheetOk =
@@ -230,9 +241,11 @@ function AppBody({
           <span className={`chip ${connection !== 'disconnected' ? 'live' : ''}`}>
             {connection === 'disconnected' ? 'Offline' : connection === 'waiting' ? 'Connecting…' : 'Live'}
           </span>
-          <span className={`chip ${sheetOk ? 'live' : ''}`}>
-            {sheetOk ? `Sheet · ${data.employees.length}` : 'Sheet…'}
-          </span>
+          {canEditHr && (
+            <span className={`chip ${sheetOk ? 'live' : ''}`}>
+              {sheetOk ? `Sheet · ${data.employees.length}` : 'Sheet…'}
+            </span>
+          )}
           <div style={{ flex: 1 }} />
           <button type="button" className="btn ghost" onClick={() => void logout()}>
             Sign out

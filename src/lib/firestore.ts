@@ -20,9 +20,11 @@ import type {
   AuditEntry,
   Employee,
   FamilyMember,
+  InviteRole,
   Leave,
   PortalDoc,
   Quota,
+  StaffInvite,
   StaffRequest,
   UserProfile,
 } from '../types';
@@ -60,22 +62,28 @@ export async function ensureUserSkeleton(
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await updateDoc(ref, patch as any);
+    let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
+    if (!asOwner && (role === 'none' || !role)) {
+      const claimed = await claimInviteForEmail(email, uid);
+      if (claimed) return claimed;
+    }
     return {
       ...data,
       ...patch,
-      role: asOwner ? 'owner' : data.role,
+      role,
       displayName,
       photoURL: photoURL || data.photoURL,
       email,
     } as UserProfile;
   }
 
+  const invitedRole = asOwner ? null : await peekPendingInviteRole(email);
   const profile: UserProfile = {
     uid,
     email,
     displayName,
     photoURL,
-    role: asOwner ? 'owner' : 'none',
+    role: asOwner ? 'owner' : invitedRole || 'none',
     createdAt: nowISO(),
     updatedAt: nowISO(),
   };
@@ -85,6 +93,10 @@ export async function ensureUserSkeleton(
     { joinedAt: nowISO(), seenAt: nowISO() } satisfies PortalDoc,
     { merge: true },
   );
+  if (invitedRole) {
+    await linkInviteEmployee(email, uid);
+    await markInviteAccepted(email, uid);
+  }
   return profile;
 }
 
@@ -432,4 +444,126 @@ export async function listAllStaffRequests(): Promise<{ uid: string; empName: st
     }
   }
   return out;
+}
+
+function inviteToken(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID().replace(/-/g, '');
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export async function createStaffInvite(input: {
+  email: string;
+  role: InviteRole;
+  empCode?: string;
+  empName?: string;
+  by: string;
+  byEmail?: string;
+}): Promise<StaffInvite> {
+  const email = input.email.trim().toLowerCase();
+  // Doc id = email so security rules can match invite → role on first Google sign-in
+  const id = email;
+  const invite: StaffInvite = {
+    id,
+    email,
+    role: input.role,
+    empCode: input.empCode || '',
+    empName: input.empName || '',
+    token: inviteToken(),
+    status: 'pending',
+    invitedBy: input.by,
+    invitedByEmail: input.byEmail || '',
+    createdAt: nowISO(),
+  };
+  await setDoc(doc(db, 'invites', id), invite, { merge: true });
+  await writeAudit({
+    by: input.by,
+    action: 'create',
+    path: `invites/${id}`,
+    name: email,
+    changes: [
+      { field: 'role', from: null, to: input.role },
+      { field: 'empCode', from: null, to: input.empCode || '' },
+    ],
+  });
+  return invite;
+}
+
+export function listenInvites(cb: (rows: StaffInvite[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'invites'),
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => ({ ...(d.data() as StaffInvite), id: d.id }))
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+      cb(rows);
+    },
+    () => cb([]),
+  );
+}
+
+export async function revokeInvite(id: string, by: string): Promise<void> {
+  await updateDoc(doc(db, 'invites', id), { status: 'revoked', updatedAt: nowISO() });
+  await writeAudit({ by, action: 'update', path: `invites/${id}`, name: id });
+}
+
+async function peekPendingInviteRole(email: string): Promise<InviteRole | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  try {
+    const snap = await getDoc(doc(db, 'invites', normalized));
+    if (!snap.exists()) return null;
+    const invite = snap.data() as StaffInvite;
+    if (invite.status !== 'pending') return null;
+    return invite.role === 'hr' ? 'hr' : 'employee';
+  } catch {
+    return null;
+  }
+}
+
+async function markInviteAccepted(email: string, uid: string): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+  try {
+    await updateDoc(doc(db, 'invites', normalized), {
+      status: 'accepted',
+      acceptedAt: nowISO(),
+      acceptedUid: uid,
+    });
+  } catch (e) {
+    console.warn('markInviteAccepted', e);
+  }
+}
+
+async function linkInviteEmployee(email: string, uid: string): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+  try {
+    const snap = await getDoc(doc(db, 'invites', normalized));
+    if (!snap.exists()) return;
+    const invite = snap.data() as StaffInvite;
+    if (!invite.empCode) return;
+    // Direct attach only (invitee cannot query/unlink other employee docs)
+    await updateDoc(doc(db, 'employees', invite.empCode), {
+      uid,
+      updatedAt: nowISO(),
+      updatedBy: uid,
+    });
+  } catch (e) {
+    console.warn('linkInviteEmployee', e);
+  }
+}
+
+/** Apply a pending invite matching this Google email (role + optional employee link). */
+export async function claimInviteForEmail(email: string, uid: string): Promise<UserProfile | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  try {
+    const role = await peekPendingInviteRole(normalized);
+    if (!role) return null;
+    await updateDoc(doc(db, 'users', uid), { role, updatedAt: nowISO(), email: normalized });
+    await linkInviteEmployee(normalized, uid);
+    await markInviteAccepted(normalized, uid);
+    return getUserProfile(uid);
+  } catch (e) {
+    console.warn('claimInviteForEmail', e);
+    return null;
+  }
 }

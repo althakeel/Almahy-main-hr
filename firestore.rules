@@ -26,9 +26,20 @@ service cloud.firestore {
     function isSelf(uid) {
       return signedIn() && request.auth.uid == uid;
     }
+    function authEmail() {
+      return signedIn() && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
+    }
+    function pendingInviteForSelf() {
+      return authEmail() != ''
+        && exists(/databases/$(database)/documents/invites/$(authEmail()))
+        && get(/databases/$(database)/documents/invites/$(authEmail())).data.status == 'pending';
+    }
+    function inviteRoleForSelf() {
+      return get(/databases/$(database)/documents/invites/$(authEmail())).data.role;
+    }
 
-    // Bootstrap: user may create/read own profile; role changes only by owner
-    // Super admin email may always create/update self as owner
     match /users/{uid} {
       allow read: if isSelf(uid) || isHr();
       allow create: if isSelf(uid)
@@ -36,6 +47,9 @@ service cloud.firestore {
         && (
           request.resource.data.role == 'none'
           || (isSuperAdmin() && request.resource.data.role == 'owner')
+          || (pendingInviteForSelf()
+            && request.resource.data.role == inviteRoleForSelf()
+            && request.resource.data.role in ['hr', 'employee'])
         );
       allow update: if isOwner()
         || (isSelf(uid)
@@ -43,6 +57,10 @@ service cloud.firestore {
           && (
             request.resource.data.role == resource.data.role
             || (isSuperAdmin() && request.resource.data.role == 'owner')
+            || (resource.data.role == 'none'
+              && pendingInviteForSelf()
+              && request.resource.data.role == inviteRoleForSelf()
+              && request.resource.data.role in ['hr', 'employee'])
           ));
       allow delete: if isOwner();
     }
@@ -53,12 +71,17 @@ service cloud.firestore {
     }
 
     match /quotas/{id} {
-      allow read: if isHr();
+      allow read: if isOwner();
       allow write: if isOwner();
     }
 
     match /employees/{id} {
       allow read, write: if isHr();
+      // Invited employee may attach their own uid once when claiming invite
+      allow update: if signedIn()
+        && pendingInviteForSelf()
+        && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id
+        && request.resource.data.uid == request.auth.uid;
     }
 
     match /leaves/{id} {
@@ -73,6 +96,23 @@ service cloud.firestore {
       allow read: if isHr();
       allow create: if isHr();
       allow update, delete: if false;
+    }
+
+    match /invites/{id} {
+      allow read: if isHr()
+        || (signedIn() && id == authEmail());
+      allow create, update: if isHr()
+        && request.resource.data.email is string
+        && request.resource.data.email == id
+        && request.resource.data.role in ['hr', 'employee']
+        && (isOwner() || request.resource.data.role == 'employee');
+      // Invitee marks accepted
+      allow update: if signedIn()
+        && id == authEmail()
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.acceptedUid == request.auth.uid;
+      allow delete: if isOwner();
     }
 
     match /portal/{uid} {

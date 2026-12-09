@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { linkEmployeeLogin, setUserRole, unlinkEmployeeLogin } from '../lib/firestore';
 import { isSuperAdminEmail } from '../lib/admins';
+import { InviteStaffPanel } from '../components/InviteStaffPanel';
 
 export function AccessView() {
   const { user, isOwner } = useAuth();
@@ -15,7 +16,9 @@ export function AccessView() {
 
   return (
     <div className="stack">
+      <p className="page-kicker">Access</p>
       <h2>Staff access</h2>
+      <InviteStaffPanel />
       <div className="table-wrap">
         <table className="data">
           <thead>
