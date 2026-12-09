@@ -15,10 +15,10 @@ service cloud.firestore {
     function isSuperAdmin() {
       return signedIn()
         && request.auth.token.email != null
-        && request.auth.token.email.lower() in [
-          'althakeel.com@gmail.com',
-          'office9.almahy@gmail.com'
-        ];
+        && (
+          request.auth.token.email.lower() == 'althakeel.com@gmail.com'
+          || request.auth.token.email.lower() == 'office9.almahy@gmail.com'
+        );
     }
     function isOwner() {
       return role() == 'owner' || isSuperAdmin();
@@ -41,6 +41,10 @@ service cloud.firestore {
     }
     function inviteRoleForSelf() {
       return get(/databases/$(database)/documents/invites/$(authEmail())).data.role;
+    }
+    function mailMatchesSelf() {
+      return request.resource.data.mail_c == authEmail()
+        || request.resource.data.mail_p == authEmail();
     }
 
     match /users/{uid} {
@@ -65,7 +69,6 @@ service cloud.firestore {
               && pendingInviteForSelf()
               && request.resource.data.role == inviteRoleForSelf()
               && request.resource.data.role in ['hr', 'employee'])
-            // Staff whose Google email matches a register email may self-claim Employee
             || (resource.data.role == 'none' && request.resource.data.role == 'employee')
           ));
       allow delete: if isOwner();
@@ -84,25 +87,23 @@ service cloud.firestore {
     match /employees/{id} {
       allow read: if isHr()
         || (signedIn()
-          && resource != null
           && (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail()));
       allow write: if isHr();
-      // Staff may create/update their own register row when Google email matches sheet emails
-      allow create, update: if signedIn()
+      allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
         && (
-          (
-            pendingInviteForSelf()
-            && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id
-          )
-          || (
-            request.resource.data.mail_c == authEmail()
-            || request.resource.data.mail_p == authEmail()
-          )
-          || (
-            resource != null
-            && (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail())
-          )
+          (pendingInviteForSelf()
+            && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id)
+          || mailMatchesSelf()
+        );
+      allow update: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && (
+          (pendingInviteForSelf()
+            && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id)
+          || mailMatchesSelf()
+          || resource.data.mail_c == authEmail()
+          || resource.data.mail_p == authEmail()
         );
     }
 
