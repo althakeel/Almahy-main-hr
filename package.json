@@ -1,0 +1,33 @@
+{
+  "name": "almahy-staff-visa-desk",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "predev": "tsx scripts/sync-sheet.ts && tsx scripts/build-cache.ts",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "import:sheet": "tsx scripts/import-sheet.ts",
+    "sync:sheet": "tsx scripts/sync-sheet.ts && tsx scripts/build-cache.ts",
+    "seed:owner": "tsx scripts/seed-owner.ts"
+  },
+  "dependencies": {
+    "date-fns": "^4.4.0",
+    "firebase": "^13.4.0",
+    "jspdf": "^4.2.1",
+    "next": "^15.5.29",
+    "papaparse": "^5.7.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "firebase-admin": "^14.6.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.8.3"
+  }
+}

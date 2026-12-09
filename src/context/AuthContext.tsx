@@ -1,0 +1,235 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { auth, authErrorMessage, googleProvider } from '../lib/firebase';
+import { ensureUserSkeleton, getUserProfile, seedConfigIfMissing } from '../lib/firestore';
+import { isSuperAdminEmail } from '../lib/admins';
+import type { Role, UserProfile } from '../types';
+
+type Conn = 'live' | 'waiting' | 'disconnected';
+
+interface AuthState {
+  user: User | null;
+  profile: UserProfile | null;
+  role: Role;
+  loading: boolean;
+  connection: Conn;
+  error: string | null;
+  signInGoogle: () => Promise<void>;
+  signInGoogleRedirect: () => Promise<void>;
+  logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  isHr: boolean;
+  isOwner: boolean;
+  canEditHr: boolean;
+}
+
+const AuthContext = createContext<AuthState | null>(null);
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+function fallbackProfile(u: User): UserProfile {
+  const email = u.email || '';
+  return {
+    uid: u.uid,
+    email,
+    displayName: u.displayName || email || 'User',
+    photoURL: u.photoURL || undefined,
+    role: isSuperAdminEmail(email) ? 'owner' : 'none',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function hydrateUser(u: User): Promise<UserProfile> {
+  const profile = await withTimeout(
+    ensureUserSkeleton(u.uid, u.email || '', u.displayName || u.email || 'User', u.photoURL || undefined),
+    8000,
+    'Firestore profile',
+  );
+  try {
+    if (profile.role === 'owner' || isSuperAdminEmail(u.email)) {
+      await withTimeout(seedConfigIfMissing(), 5000, 'Config seed');
+    }
+  } catch (e) {
+    console.warn('Config seed skipped', e);
+  }
+  return profile;
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connection, setConnection] = useState<Conn>('waiting');
+  const [error, setError] = useState<string | null>(null);
+
+  const refreshProfile = useCallback(async () => {
+    if (!auth.currentUser) {
+      setProfile(null);
+      return;
+    }
+    try {
+      const p = await withTimeout(getUserProfile(auth.currentUser.uid), 5000, 'Profile read');
+      if (p) setProfile(p);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    // Never leave the UI on "Connecting…" forever
+    const failSafe = setTimeout(() => {
+      if (cancelled) return;
+      setLoading(false);
+      setConnection((c) => (c === 'waiting' ? 'disconnected' : c));
+      setError((prev) => prev || 'Connection is slow. You can still sign in with Google.');
+    }, 6000);
+
+    void getRedirectResult(auth).catch((e) => {
+      if (!cancelled) setError(authErrorMessage(e));
+    });
+
+    const unsub = onAuthStateChanged(auth, (u) => {
+      // Auth state known → leave Connecting immediately
+      setUser(u);
+      setLoading(false);
+      clearTimeout(failSafe);
+
+      if (!u) {
+        setProfile(null);
+        setConnection('disconnected');
+        return;
+      }
+
+      // Show a usable profile right away (especially Owner email)
+      setProfile((prev) => prev || fallbackProfile(u));
+      setConnection('waiting');
+
+      void hydrateUser(u)
+        .then((p) => {
+          if (cancelled) return;
+          setProfile(p);
+          setConnection('live');
+          setError(null);
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          console.error(e);
+          setProfile(fallbackProfile(u));
+          setConnection('live');
+          setError(
+            isSuperAdminEmail(u.email)
+              ? 'Signed in as Owner. Firestore profile sync pending — check Firestore is created and rules are published.'
+              : authErrorMessage(e),
+          );
+        });
+    });
+
+    return () => {
+      cancelled = true;
+      clearTimeout(failSafe);
+      unsub();
+    };
+  }, []);
+
+  const signInGoogle = async () => {
+    setError(null);
+    setConnection('waiting');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (e) {
+      const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: string }).code) : '';
+      if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (e2) {
+          setError(authErrorMessage(e2));
+          setConnection('disconnected');
+          return;
+        }
+      }
+      setError(authErrorMessage(e));
+      setConnection('disconnected');
+    }
+  };
+
+  const signInGoogleRedirect = async () => {
+    setError(null);
+    setConnection('waiting');
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (e) {
+      setError(authErrorMessage(e));
+      setConnection('disconnected');
+    }
+  };
+
+  const logout = async () => {
+    await signOut(auth);
+  };
+
+  const role: Role = isSuperAdminEmail(user?.email || profile?.email)
+    ? 'owner'
+    : profile?.role || 'none';
+
+  const value = useMemo<AuthState>(
+    () => ({
+      user,
+      profile,
+      role,
+      loading,
+      connection,
+      error,
+      signInGoogle,
+      signInGoogleRedirect,
+      logout,
+      refreshProfile,
+      isHr: role === 'hr' || role === 'owner',
+      isOwner: role === 'owner',
+      canEditHr: role === 'hr' || role === 'owner',
+    }),
+    [user, profile, role, loading, connection, error, refreshProfile],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthState {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth outside provider');
+  return ctx;
+}

@@ -1,0 +1,588 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { useData } from '../context/DataContext';
+import { SideSheet } from '../components/SideSheet';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import type { Employee, EmployeeStatus } from '../types';
+import { TRACKED_STATUSES } from '../types';
+import { statusColor, visaStatus } from '../lib/visa';
+import { archiveEmployee, deleteEmployee, saveEmployee } from '../lib/firestore';
+import { employeesToCsv, downloadText } from '../lib/csv';
+import { yearBalance } from '../lib/leave';
+import { todayISO } from '../lib/dates';
+
+const emptyEmp = (): Employee => ({
+  code: '',
+  name: '',
+  cat: 'Active',
+  cur: 'AED',
+  payroll: 'Yes',
+  archived: false,
+});
+
+function validateEmp(emp: Employee, all: Employee[], editingCode?: string): string | null {
+  if (!emp.name.trim()) return 'Name is required';
+  if (!emp.code.trim()) return 'Code is required';
+  if (!/^[A-Za-z0-9._-]+$/.test(emp.code)) return 'Code may only use letters, digits, - . _';
+  const clash = all.find((e) => e.code === emp.code && e.code !== editingCode);
+  if (clash) return `Code ${emp.code} is already used by ${clash.name}`;
+  if (emp.sal != null && emp.sal < 0) return 'Salary must be ≥ 0';
+  for (const k of ['l_pass', 'l_visa', 'l_eid', 'l_lab', 'l_con'] as const) {
+    const v = emp[k];
+    if (v && !v.startsWith('https://')) return `${k} must start with https://`;
+  }
+  for (const k of ['mail_c', 'mail_p'] as const) {
+    const v = emp[k];
+    if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return `Invalid email: ${v}`;
+  }
+  if (emp.viss && emp.vexp && emp.viss > emp.vexp) return 'Visa issue date must be ≤ expiry';
+  if (emp.cat === 'Left' && !emp.cancel) return 'Leavers must have visa-cancellation status';
+  return null;
+}
+
+export function EmployeesView({
+  openCode,
+  onOpened,
+  onNewLeave,
+}: {
+  openCode?: string | null;
+  onOpened?: () => void;
+  onNewLeave?: (code: string) => void;
+}) {
+  const { user, isOwner } = useAuth();
+  const { employees, leaves, config } = useData();
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<'Current' | 'All' | EmployeeStatus>('Current');
+  const [company, setCompany] = useState('');
+  const [visaFilter, setVisaFilter] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [editing, setEditing] = useState<Employee | null>(null);
+  const [isNew, setIsNew] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [confirmArch, setConfirmArch] = useState(false);
+
+  useEffect(() => {
+    if (openCode) {
+      const e = employees.find((x) => x.code === openCode);
+      if (e) {
+        setEditing({ ...e });
+        setIsNew(false);
+        onOpened?.();
+      }
+    }
+  }, [openCode, employees, onOpened]);
+
+  const rows = useMemo(() => {
+    const qq = q.trim().toLowerCase();
+    return employees
+      .filter((e) => (showArchived ? true : !e.archived))
+      .filter((e) => {
+        if (status === 'All') return true;
+        if (status === 'Current') return TRACKED_STATUSES.includes(e.cat as (typeof TRACKED_STATUSES)[number]);
+        return e.cat === status;
+      })
+      .filter((e) => !company || e.work === company || e.spons === company)
+      .filter((e) => !visaFilter || visaStatus(e, config.th) === visaFilter)
+      .filter((e) => {
+        if (!qq) return true;
+        const blob = [e.name, e.code, e.nat, e.mob_p, e.mob_c, e.mail_c, e.mail_p, e.notes]
+          .join(' ')
+          .toLowerCase();
+        return blob.includes(qq);
+      })
+      .sort((a, b) => {
+        const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
+        const d = order.indexOf(a.cat) - order.indexOf(b.cat);
+        return d !== 0 ? d : a.code.localeCompare(b.code);
+      });
+  }, [employees, q, status, company, visaFilter, showArchived, config.th]);
+
+  const onLeaveToday = (code: string) => {
+    const t = todayISO();
+    return leaves.some((l) => l.emp === code && l.status === 'Approved' && l.start <= t && l.end >= t);
+  };
+
+  const save = async () => {
+    if (!editing || !user) return;
+    const v = validateEmp(editing, employees, isNew ? undefined : editing.code);
+    if (v) {
+      setErr(v);
+      return;
+    }
+    setErr(null);
+    const prev = isNew ? null : employees.find((e) => e.code === editing.code) || null;
+    await saveEmployee(editing, user.uid, prev);
+    setEditing(null);
+  };
+
+  const year = Number(todayISO().slice(0, 4));
+
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <input
+          style={{ maxWidth: 280 }}
+          placeholder="Search name, code, phone…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Search employees"
+        />
+        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status filter">
+          <option value="Current">Current</option>
+          <option value="All">All</option>
+          {TRACKED_STATUSES.concat(['Visa Cancelled', 'Left']).map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company filter">
+          <option value="">All companies</option>
+          {config.lists.companies.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <select value={visaFilter} onChange={(e) => setVisaFilter(e.target.value)} aria-label="Visa status filter">
+          <option value="">All visa statuses</option>
+          {['Expired', 'Urgent', 'Expiring soon', 'Valid', 'Cancelled', 'Not recorded', 'External', 'N/A'].map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <label className="row" style={{ color: 'var(--ink)' }}>
+          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+          Archived
+        </label>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => downloadText('employees.csv', employeesToCsv(employees, config))}
+        >
+          Export CSV
+        </button>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => {
+            setEditing(emptyEmp());
+            setIsNew(true);
+            setErr(null);
+          }}
+        >
+          + Add employee
+        </button>
+      </div>
+
+      <div className="table-wrap collapse-mobile">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Name</th>
+              <th>Status</th>
+              <th>Working at</th>
+              <th>Visa on</th>
+              <th>Visa expiry</th>
+              <th>Days</th>
+              <th>Visa</th>
+              <th>Passport</th>
+              <th>Salary</th>
+              <th>Paid via</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((e) => {
+              const vs = visaStatus(e, config.th);
+              return (
+                <tr key={e.code}>
+                  <td>{e.code}</td>
+                  <td>
+                    <button type="button" className="linkish" onClick={() => { setEditing({ ...e }); setIsNew(false); }}>
+                      {e.name}
+                    </button>
+                    {onLeaveToday(e.code) && <span className="pill pill-blue" style={{ marginLeft: 6 }}>On leave</span>}
+                  </td>
+                  <td>{e.cat}</td>
+                  <td>{e.work}</td>
+                  <td>{e.spons}</td>
+                  <td>{e.vtype === 'Visit Visa' ? e.visit : e.vexp}</td>
+                  <td>{/* days filled visually via pill */}</td>
+                  <td>
+                    <span className={`pill ${statusColor(vs)}`}>{vs}</span>
+                  </td>
+                  <td className={e.pexp && e.pexp <= todayISO() ? 'warn' : ''}>{e.pexp}</td>
+                  <td>
+                    {e.sal != null ? `${e.sal} ${e.cur || 'AED'}` : ''}
+                  </td>
+                  <td>{e.exch || e.method}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="mobile-cards">
+        {rows.map((e) => (
+          <button
+            key={e.code}
+            type="button"
+            className="mobile-card"
+            style={{ textAlign: 'left' }}
+            onClick={() => { setEditing({ ...e }); setIsNew(false); }}
+          >
+            <strong>{e.name}</strong>
+            <div className="muted">{e.code} · {e.cat}</div>
+          </button>
+        ))}
+      </div>
+
+      <SideSheet
+        open={!!editing}
+        title={isNew ? 'Add employee' : editing?.name || 'Employee'}
+        onClose={() => setEditing(null)}
+        footer={
+          editing && (
+            <div className="row" style={{ marginTop: '1rem' }}>
+              <button type="button" className="btn primary" onClick={() => void save()}>
+                Save
+              </button>
+              {!isNew && (
+                <button type="button" className="btn" onClick={() => setConfirmArch(true)}>
+                  {editing.archived ? 'Restore' : 'Archive'}
+                </button>
+              )}
+              {isOwner && !isNew && (
+                <button type="button" className="btn danger" onClick={() => setConfirmDel(true)}>
+                  Delete permanently
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
+        {editing && (
+          <div className="stack">
+            <div className="row">
+              <span className={`pill ${statusColor(visaStatus(editing, config.th))}`}>
+                {visaStatus(editing, config.th)}
+              </span>
+              {editing.archived && <span className="pill pill-grey">Archived</span>}
+            </div>
+            {!isNew && (
+              <div className="panel">
+                <div className="muted">Leave {year}</div>
+                {(() => {
+                  const b = yearBalance(editing, leaves, config.leaveEnt, year);
+                  return (
+                    <div>
+                      Balance {b.left} · ent {b.ent}
+                      {b.carry ? ` +${b.carry} carry` : ''} · taken {b.taken} · pending {b.pend}
+                    </div>
+                  );
+                })()}
+                {onNewLeave && (
+                  <button type="button" className="btn" style={{ marginTop: 8 }} onClick={() => onNewLeave(editing.code)}>
+                    + New leave for {editing.name.split(' ')[0]}
+                  </button>
+                )}
+              </div>
+            )}
+            {err && (
+              <div className="error-box" role="alert">
+                {err}
+              </div>
+            )}
+            <h3>Basics</h3>
+            <div className="form-grid">
+              <label>
+                Code
+                <input
+                  value={editing.code}
+                  disabled={!isNew}
+                  onChange={(e) => setEditing({ ...editing, code: e.target.value.trim() })}
+                />
+              </label>
+              <label>
+                Name
+                <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+              </label>
+              <label>
+                Title
+                <input value={editing.title || ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+              </label>
+              <label>
+                Status
+                <select
+                  value={editing.cat}
+                  onChange={(e) => setEditing({ ...editing, cat: e.target.value as EmployeeStatus })}
+                >
+                  {['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'].map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Nationality
+                <input value={editing.nat || ''} onChange={(e) => setEditing({ ...editing, nat: e.target.value })} />
+              </label>
+              <label>
+                Sex
+                <input value={editing.sex || ''} onChange={(e) => setEditing({ ...editing, sex: e.target.value })} />
+              </label>
+              <label>
+                Birth
+                <input type="date" value={editing.birth || ''} onChange={(e) => setEditing({ ...editing, birth: e.target.value })} />
+              </label>
+            </div>
+            <h3>Employment</h3>
+            <div className="form-grid">
+              <label>
+                Works for
+                <select value={editing.work || ''} onChange={(e) => setEditing({ ...editing, work: e.target.value })}>
+                  <option value="">—</option>
+                  {config.lists.companies.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Visa sponsor
+                <select value={editing.spons || ''} onChange={(e) => setEditing({ ...editing, spons: e.target.value })}>
+                  <option value="">—</option>
+                  {config.lists.companies.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Visa type
+                <select value={editing.vtype || ''} onChange={(e) => setEditing({ ...editing, vtype: e.target.value })}>
+                  <option value="">—</option>
+                  {config.lists.vtype.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Hire date
+                <input type="date" value={editing.hire || ''} onChange={(e) => setEditing({ ...editing, hire: e.target.value })} />
+              </label>
+              <label>
+                Left date
+                <input type="date" value={editing.leave || ''} onChange={(e) => setEditing({ ...editing, leave: e.target.value })} />
+              </label>
+              <label>
+                Leave reason
+                <select value={editing.reason || ''} onChange={(e) => setEditing({ ...editing, reason: e.target.value })}>
+                  <option value="">—</option>
+                  {config.lists.reason.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Visa cancellation
+                <select value={editing.cancel || ''} onChange={(e) => setEditing({ ...editing, cancel: e.target.value })}>
+                  <option value="">—</option>
+                  {['Cancelled', 'Not Cancelled', 'Unknown', 'N/A'].map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <h3>Salary</h3>
+            <div className="form-grid">
+              <label>
+                Salary
+                <input
+                  type="number"
+                  value={editing.sal ?? ''}
+                  onChange={(e) => setEditing({ ...editing, sal: e.target.value === '' ? undefined : Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                Currency
+                <select value={editing.cur || 'AED'} onChange={(e) => setEditing({ ...editing, cur: e.target.value })}>
+                  {config.lists.cur.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Payroll
+                <select
+                  value={editing.payroll || 'Yes'}
+                  onChange={(e) => setEditing({ ...editing, payroll: e.target.value as 'Yes' | 'No' })}
+                >
+                  <option>Yes</option>
+                  <option>No</option>
+                </select>
+              </label>
+              <label>
+                Method
+                <select value={editing.method || ''} onChange={(e) => setEditing({ ...editing, method: e.target.value })}>
+                  <option value="">—</option>
+                  {config.lists.method.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Exchange / bank
+                <select value={editing.exch || ''} onChange={(e) => setEditing({ ...editing, exch: e.target.value })}>
+                  <option value="">—</option>
+                  {config.lists.exch.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Insurance
+                <select value={editing.ins || ''} onChange={(e) => setEditing({ ...editing, ins: e.target.value })}>
+                  <option value="">—</option>
+                  <option>COVERED</option>
+                  <option>NOT APPLICABLE</option>
+                </select>
+              </label>
+            </div>
+            <h3>Documents</h3>
+            <div className="form-grid">
+              {(
+                [
+                  ['pexp', 'Passport expiry'],
+                  ['viss', 'Visa issue'],
+                  ['vexp', 'Visa expiry'],
+                  ['visit', 'Visit visa expiry'],
+                  ['eid', 'Emirates ID'],
+                  ['lab', 'Labour card'],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k}>
+                  {label}
+                  <input
+                    type="date"
+                    value={(editing[k] as string) || ''}
+                    onChange={(e) => setEditing({ ...editing, [k]: e.target.value })}
+                  />
+                </label>
+              ))}
+            </div>
+            <h3>Contact</h3>
+            <div className="form-grid">
+              {(
+                [
+                  ['mob_p', 'Personal mobile'],
+                  ['mob_c', 'Company mobile'],
+                  ['mail_p', 'Personal email'],
+                  ['mail_c', 'Company email'],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k}>
+                  {label}
+                  <input value={(editing[k] as string) || ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
+                </label>
+              ))}
+            </div>
+            <h3>Document links</h3>
+            <div className="form-grid">
+              {(
+                [
+                  ['l_pass', 'Passport'],
+                  ['l_visa', 'Visa'],
+                  ['l_eid', 'Emirates ID'],
+                  ['l_lab', 'Labour'],
+                  ['l_con', 'Contract'],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k}>
+                  {label} URL
+                  <input value={(editing[k] as string) || ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
+                  {editing[k]?.startsWith('https://') && (
+                    <a href={editing[k]} target="_blank" rel="noreferrer">
+                      Open
+                    </a>
+                  )}
+                </label>
+              ))}
+            </div>
+            <h3>Leave entitlement</h3>
+            <div className="form-grid">
+              <label>
+                Annual days (blank = default {config.leaveEnt})
+                <input
+                  type="number"
+                  value={editing.leaveEnt ?? ''}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      leaveEnt: e.target.value === '' ? undefined : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Carry over
+                <input
+                  type="number"
+                  value={editing.leaveCarry ?? ''}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      leaveCarry: e.target.value === '' ? undefined : Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+            </div>
+            <h3>Notes</h3>
+            <label>
+              Notes
+              <textarea value={editing.notes || ''} onChange={(e) => setEditing({ ...editing, notes: e.target.value })} />
+            </label>
+            {editing.updatedAt && (
+              <p className="muted">
+                Last changed {editing.updatedAt} by {editing.updatedBy}
+              </p>
+            )}
+          </div>
+        )}
+      </SideSheet>
+
+      <ConfirmDialog
+        open={confirmDel}
+        title="Delete permanently?"
+        body="This cannot be undone in the UI. A full copy is kept in the activity log."
+        danger
+        confirmLabel="Delete"
+        onCancel={() => setConfirmDel(false)}
+        onConfirm={() => {
+          if (editing && user) {
+            void deleteEmployee(editing, user.uid).then(() => {
+              setConfirmDel(false);
+              setEditing(null);
+            });
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={confirmArch}
+        title={editing?.archived ? 'Restore employee?' : 'Archive employee?'}
+        body={editing?.archived ? 'They will reappear in lists and alerts.' : 'Archived people disappear from lists and alerts but stay restorable.'}
+        confirmLabel={editing?.archived ? 'Restore' : 'Archive'}
+        onCancel={() => setConfirmArch(false)}
+        onConfirm={() => {
+          if (editing && user) {
+            void archiveEmployee(editing.code, !editing.archived, user.uid, editing.name).then(() => {
+              setConfirmArch(false);
+              setEditing({ ...editing, archived: !editing.archived });
+            });
+          }
+        }}
+      />
+    </div>
+  );
+}

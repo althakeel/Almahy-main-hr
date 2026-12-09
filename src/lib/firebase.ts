@@ -1,0 +1,57 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
+import { getAnalytics, isSupported } from 'firebase/analytics';
+
+const firebaseConfig = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+  measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
+};
+
+if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+  console.error('Missing Firebase env. Copy .env.example to .env');
+}
+
+export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
+
+if (typeof window !== 'undefined') {
+  void isSupported().then((ok) => {
+    if (ok && firebaseConfig.measurementId) getAnalytics(app);
+  });
+}
+
+export function authErrorMessage(err: unknown): string {
+  const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : '';
+  const message = err instanceof Error ? err.message : 'Sign-in failed';
+
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Google sign-in is not enabled yet. In Firebase Console → Authentication → Sign-in method, enable Google, then try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized. In Firebase Console → Authentication → Settings → Authorized domains, add localhost.';
+    case 'auth/popup-blocked':
+      return 'The sign-in popup was blocked. Allow popups for this site, or use the redirect button.';
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in window was closed before finishing. Try again.';
+    case 'auth/cancelled-popup-request':
+      return 'Another sign-in popup was already open. Try again.';
+    case 'auth/network-request-failed':
+      return 'Network error. Check your internet connection and try again.';
+    case 'auth/internal-error':
+      return 'Firebase Auth internal error. Confirm Google provider is enabled and the OAuth client is set up in Firebase Console.';
+    default:
+      return code ? `${message} (${code})` : message;
+  }
+}

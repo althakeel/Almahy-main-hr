@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function role() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? userDoc().role
+        : 'none';
+    }
+    function isSuperAdmin() {
+      return signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'office9.almahy@gmail.com';
+    }
+    function isOwner() {
+      return role() == 'owner' || isSuperAdmin();
+    }
+    function isHr() {
+      return role() == 'hr' || isOwner();
+    }
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Bootstrap: user may create/read own profile; role changes only by owner
+    // Super admin email may always create/update self as owner
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isHr();
+      allow create: if isSelf(uid)
+        && request.resource.data.uid == uid
+        && (
+          request.resource.data.role == 'none'
+          || (isSuperAdmin() && request.resource.data.role == 'owner')
+        );
+      allow update: if isOwner()
+        || (isSelf(uid)
+          && request.resource.data.uid == uid
+          && (
+            request.resource.data.role == resource.data.role
+            || (isSuperAdmin() && request.resource.data.role == 'owner')
+          ));
+      allow delete: if isOwner();
+    }
+
+    match /config/{doc} {
+      allow read: if isHr();
+      allow write: if isOwner();
+    }
+
+    match /quotas/{id} {
+      allow read: if isHr();
+      allow write: if isOwner();
+    }
+
+    match /employees/{id} {
+      allow read, write: if isHr();
+    }
+
+    match /leaves/{id} {
+      allow read, write: if isHr();
+    }
+
+    match /family/{id} {
+      allow read, write: if isHr();
+    }
+
+    match /audit/{id} {
+      allow read: if isHr();
+      allow create: if isHr();
+      allow update, delete: if false;
+    }
+
+    match /portal/{uid} {
+      allow read, write: if isSelf(uid) || isHr();
+
+      match /req/{id} {
+        allow read, write: if isSelf(uid) || isHr();
+      }
+
+      match /att/{ym} {
+        allow read, write: if isSelf(uid) || isHr();
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,351 @@
+export type Role = 'owner' | 'hr' | 'employee' | 'none';
+
+export type EmployeeStatus =
+  | 'Active'
+  | 'Remote Contract'
+  | 'Visa Only (not working)'
+  | 'Visa Cancelled'
+  | 'Left';
+
+export type VisaType =
+  | 'Employment Visa (Group)'
+  | 'Employment Visa (Free Zone)'
+  | 'Visit Visa'
+  | 'Own Visa'
+  | 'Spouse Visa'
+  | 'Family Visa'
+  | 'Golden Visa'
+  | 'Remote – No Visa'
+  | 'Not Specified';
+
+export type CancelStatus = 'Cancelled' | 'Not Cancelled' | 'Unknown' | 'N/A';
+
+export type LeaveType =
+  | 'Annual Leave'
+  | 'Sick Leave'
+  | 'Emergency Leave'
+  | 'Unpaid Leave'
+  | 'Maternity Leave'
+  | 'Paternity Leave'
+  | 'Hajj Leave'
+  | 'Compassionate Leave'
+  | 'Study Leave'
+  | 'Other';
+
+export type LeaveStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled';
+export type StaffReqStatus = 'Submitted' | 'In review' | 'Approved' | 'Rejected' | 'Cancelled';
+export type CountMode =
+  | 'Calendar days'
+  | 'Working days (Mon–Fri)'
+  | 'Working days (Sun–Thu)'
+  | 'Working days (Sat–Thu)';
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  photoURL?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Employee {
+  code: string;
+  name: string;
+  title?: string;
+  cat: EmployeeStatus;
+  work?: string;
+  spons?: string;
+  vtype?: VisaType | string;
+  nat?: string;
+  sex?: string;
+  birth?: string;
+  hire?: string;
+  leave?: string;
+  reason?: string;
+  cancel?: CancelStatus | string;
+  sal?: number;
+  cur?: string;
+  payroll?: 'Yes' | 'No';
+  method?: string;
+  exch?: string;
+  ins?: string;
+  pexp?: string;
+  viss?: string;
+  vexp?: string;
+  visit?: string;
+  eid?: string;
+  lab?: string;
+  mob_p?: string;
+  mob_c?: string;
+  mail_c?: string;
+  mail_p?: string;
+  l_pass?: string;
+  l_visa?: string;
+  l_eid?: string;
+  l_lab?: string;
+  l_con?: string;
+  leaveEnt?: number;
+  leaveCarry?: number;
+  uid?: string;
+  notes?: string;
+  archived?: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface Leave {
+  id?: string;
+  ref: string;
+  emp: string;
+  empName: string;
+  type: LeaveType | string;
+  status: LeaveStatus;
+  start: string;
+  end: string;
+  days: number;
+  countMode: CountMode | string;
+  cover?: string;
+  coverName?: string;
+  reason?: string;
+  dest?: string;
+  contact?: string;
+  handover?: string;
+  returned?: string;
+  fromReq?: string;
+  createdAt?: string;
+  createdBy?: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface FamilyMember {
+  id?: string;
+  name: string;
+  principal: string;
+  rel: 'Principal' | 'Spouse' | 'Child' | 'Parent' | 'Other' | string;
+  sex?: string;
+  birth?: string;
+  nat?: string;
+  emirate?: string;
+  vexp?: string;
+  notes?: string;
+  order?: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface Quota {
+  id?: string;
+  licence: string;
+  company: string;
+  total: number;
+  cost?: string;
+  notes?: string;
+  order?: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface AppConfig {
+  th: { urg: number; warn: number; visit: number; pass: number; eid: number; lab: number };
+  lists: {
+    companies: string[];
+    exch: string[];
+    vtype: string[];
+    method: string[];
+    reason: string[];
+    cur: string[];
+  };
+  leaveEnt: number;
+  leaveCount: CountMode;
+  leaveSoon: number;
+  office: { start: string; end: string; grace: number; week: CountMode };
+}
+
+export interface PortalSum {
+  emp?: string;
+  name?: string;
+  code?: string;
+  title?: string;
+  company?: string;
+  countingMode?: string;
+  balance?: {
+    year: number;
+    ent: number;
+    carry: number;
+    taken: number;
+    pend: number;
+    left: number;
+  };
+  leaves?: Leave[];
+}
+
+export interface PortalDoc {
+  joinedAt?: string;
+  seenAt?: string;
+  sum?: PortalSum;
+}
+
+export interface StaffRequest {
+  id?: string;
+  type: LeaveType | string;
+  start: string;
+  end: string;
+  days: number;
+  cover?: string;
+  dest?: string;
+  contact?: string;
+  reason?: string;
+  status: StaffReqStatus;
+  leaveRef?: string;
+  hrNote?: string;
+  createdAt?: string;
+  decidedAt?: string;
+}
+
+export interface DayPunch {
+  in?: string;
+  out?: string;
+  inAt?: string;
+  outAt?: string;
+}
+
+export interface DayFix {
+  in?: string;
+  out?: string;
+  note?: string;
+  by?: string;
+  at?: string;
+}
+
+export interface AttDay {
+  man?: DayPunch;
+  pc?: DayPunch;
+  fix?: DayFix;
+}
+
+export interface AttMonth {
+  days: Record<string, AttDay>;
+}
+
+export interface AuditEntry {
+  id?: string;
+  at: string;
+  by: string;
+  action:
+    | 'create'
+    | 'update'
+    | 'archive'
+    | 'restore'
+    | 'delete'
+    | 'link login'
+    | 'unlink login'
+    | 'attendance correction';
+  path: string;
+  name?: string;
+  changes?: { field: string; from: unknown; to: unknown }[];
+  from?: unknown;
+}
+
+export type VisaStatusLabel =
+  | 'Cancelled'
+  | 'External'
+  | 'N/A'
+  | 'Not recorded'
+  | 'Expired'
+  | 'Urgent'
+  | 'Expiring soon'
+  | 'Valid';
+
+export type TabId =
+  | 'alerts'
+  | 'employees'
+  | 'leaves'
+  | 'attendance'
+  | 'overview'
+  | 'quotas'
+  | 'family'
+  | 'activity'
+  | 'access'
+  | 'setup'
+  | 'portal';
+
+export const DEFAULT_CONFIG: AppConfig = {
+  th: { urg: 30, warn: 60, visit: 7, pass: 180, eid: 30, lab: 30 },
+  lists: {
+    companies: [
+      'ALMAHY LEGAL',
+      'ALMAHY LEGAL (IFZA)',
+      'ALMAHY LEGAL (SPC)',
+      'ALMAHY INVESTMENT',
+      'ALMAHY REAL ESTATE',
+      'CASA BAIT REAL ESTATE',
+      'ALWAGIZ FEASIBILITY',
+      'AL THAKEEL GENERAL TRADING',
+      'AL FATEH FEASIBILITY',
+      'SANAD INVESTMENT',
+      'Outside Group',
+    ],
+    exch: [
+      'Al Ansari',
+      'Al Fardan',
+      'LuLu',
+      'Wall Street',
+      'GCC',
+      'Orient',
+      'Al Rostamani',
+      'Emirates NBD',
+      'ADCB',
+      'Mashreq',
+      'RAKBANK',
+      'Cash',
+    ],
+    vtype: [
+      'Employment Visa (Group)',
+      'Employment Visa (Free Zone)',
+      'Visit Visa',
+      'Own Visa',
+      'Spouse Visa',
+      'Family Visa',
+      'Golden Visa',
+      'Remote – No Visa',
+      'Not Specified',
+    ],
+    method: [
+      'WPS via Exchange House',
+      'WPS via Bank',
+      'Bank Transfer',
+      'Cash',
+      'International Transfer',
+    ],
+    reason: ['Resigned', 'Terminated', 'Contract Ended', 'Not Recorded'],
+    cur: ['AED', 'EGP', 'USD', 'INR', 'PKR', 'PHP'],
+  },
+  leaveEnt: 30,
+  leaveCount: 'Working days (Sun–Thu)',
+  leaveSoon: 7,
+  office: { start: '09:00', end: '18:00', grace: 15, week: 'Working days (Sun–Thu)' },
+};
+
+export const TRACKED_STATUSES: EmployeeStatus[] = [
+  'Active',
+  'Remote Contract',
+  'Visa Only (not working)',
+];
+
+export const LEAVE_TYPES: LeaveType[] = [
+  'Annual Leave',
+  'Sick Leave',
+  'Emergency Leave',
+  'Unpaid Leave',
+  'Maternity Leave',
+  'Paternity Leave',
+  'Hajj Leave',
+  'Compassionate Leave',
+  'Study Leave',
+  'Other',
+];

@@ -1,0 +1,331 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { DataProvider, useData } from './context/DataContext';
+import type { TabId } from './types';
+import { AlertsView } from './views/AlertsView';
+import { EmployeesView } from './views/EmployeesView';
+import { LeavesView } from './views/LeavesView';
+import { AttendanceView } from './views/AttendanceView';
+import { OverviewView } from './views/OverviewView';
+import { QuotasView } from './views/QuotasView';
+import { FamilyView } from './views/FamilyView';
+import { ActivityView } from './views/ActivityView';
+import { AccessView } from './views/AccessView';
+import { SettingsView } from './views/SettingsView';
+import { PortalView } from './views/PortalView';
+import { buildAlerts } from './lib/visa';
+import { todayISO } from './lib/dates';
+
+function roleLabel(role: string) {
+  if (role === 'owner') return 'Owner';
+  if (role === 'hr') return 'HR · Editor';
+  if (role === 'employee') return 'Staff';
+  return 'No access';
+}
+
+function hashToTab(): TabId {
+  if (typeof window === 'undefined') return 'alerts';
+  const h = (location.hash || '#alerts').replace('#', '') || 'alerts';
+  if (h === 'settings') return 'setup';
+  const allowed: TabId[] = [
+    'alerts',
+    'employees',
+    'leaves',
+    'attendance',
+    'overview',
+    'quotas',
+    'family',
+    'activity',
+    'access',
+    'setup',
+    'portal',
+  ];
+  return (allowed.includes(h as TabId) ? h : 'alerts') as TabId;
+}
+
+function Shell() {
+  const { user, profile, role, loading, connection, error, signInGoogle, signInGoogleRedirect, logout, isHr, canEditHr } =
+    useAuth();
+  const [tab, setTab] = useState<TabId>('alerts');
+  const [openEmp, setOpenEmp] = useState<string | null>(null);
+  const [leaveEmp, setLeaveEmp] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(hashToTab());
+    const onHash = () => setTab(hashToTab());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    if (role === 'employee' && tab !== 'portal') {
+      location.hash = 'portal';
+      setTab('portal');
+    }
+  }, [role, tab]);
+
+  const go = (t: TabId) => {
+    location.hash = t;
+    setTab(t);
+  };
+
+  if (loading) {
+    return (
+      <div className="center-screen">
+        <div className="stack" style={{ textAlign: 'center', gap: '1rem', position: 'relative', zIndex: 1 }}>
+          <div className="connecting-pulse" aria-hidden>
+            A
+          </div>
+          <h1 className="display">Staff & Visa Desk</h1>
+          <p className="muted">{error || 'Connecting…'}</p>
+          <button type="button" className="btn primary" onClick={() => window.location.reload()}>
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="center-screen">
+        <div className="gate-card stack">
+          <div className="brand-lockup">
+            <div className="brand-mark" aria-hidden>
+              A
+            </div>
+            <div>
+              <p className="page-kicker">Almahy HR</p>
+              <h1>Staff & Visa Desk</h1>
+            </div>
+          </div>
+          <p className="lead">
+            Sign in with Google to open the register, visas, leave and attendance. Super admin:{' '}
+            <strong>office9.almahy@gmail.com</strong>
+          </p>
+          {error && (
+            <div className="error-box" role="alert">
+              {error}
+            </div>
+          )}
+          <button type="button" className="btn primary" onClick={() => void signInGoogle()}>
+            Sign in with Google
+          </button>
+          <button type="button" className="btn" onClick={() => void signInGoogleRedirect()}>
+            Sign in with Google (redirect)
+          </button>
+          <p className="muted" style={{ fontSize: '0.78rem', margin: 0 }}>
+            If sign-in fails: Firebase Console → Authentication → enable Google, and add <code>localhost</code> under
+            Authorized domains.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (role === 'none') {
+    return (
+      <div className="center-screen">
+        <div className="gate-card stack">
+          <div className="brand-mark" aria-hidden>
+            A
+          </div>
+          <h1>You can&apos;t use this desk yet</h1>
+          <p className="lead">
+            Signed in as {profile?.email}. Ask the Owner to grant you <strong>HR</strong> or <strong>Employee</strong>{' '}
+            access under Staff access.
+          </p>
+          <button type="button" className="btn" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <DataProvider>
+      <AppBody
+        tab={tab}
+        go={go}
+        openEmp={openEmp}
+        setOpenEmp={setOpenEmp}
+        leaveEmp={leaveEmp}
+        setLeaveEmp={setLeaveEmp}
+        connection={connection}
+        role={role}
+        isHr={isHr}
+        canEditHr={canEditHr}
+        logout={logout}
+        today={todayISO()}
+      />
+    </DataProvider>
+  );
+}
+
+function AppBody({
+  tab,
+  go,
+  openEmp,
+  setOpenEmp,
+  leaveEmp,
+  setLeaveEmp,
+  connection,
+  role,
+  isHr,
+  canEditHr,
+  logout,
+  today,
+}: {
+  tab: TabId;
+  go: (t: TabId) => void;
+  openEmp: string | null;
+  setOpenEmp: (c: string | null) => void;
+  leaveEmp: string | null;
+  setLeaveEmp: (c: string | null) => void;
+  connection: string;
+  role: string;
+  isHr: boolean;
+  canEditHr: boolean;
+  logout: () => Promise<void>;
+  today: string;
+}) {
+  const data = useData();
+  const alertCount = canEditHr
+    ? buildAlerts(data.employees, data.family, data.leaves, data.staffReqs, data.config).length
+    : 0;
+
+  const hrTabs: { id: TabId; label: string; badge?: number }[] = [
+    { id: 'alerts', label: 'Alerts', badge: alertCount || undefined },
+    { id: 'employees', label: 'Employees' },
+    { id: 'leaves', label: 'Leaves' },
+    { id: 'attendance', label: 'Attendance' },
+    { id: 'overview', label: 'Overview' },
+    { id: 'quotas', label: 'Visa quotas' },
+    { id: 'family', label: 'Family' },
+    { id: 'activity', label: 'Activity' },
+    { id: 'access', label: 'Staff access' },
+    { id: 'setup', label: 'Settings' },
+  ];
+
+  const sheetOk =
+    data.employees.length > 0 ||
+    (data.sheetSyncNote != null && /Connected|Imported|Loaded/i.test(data.sheetSyncNote));
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="topbar-row">
+          <div className="brand-mark" aria-hidden>
+            A
+          </div>
+          <div className="brand">
+            Staff & Visa Desk
+            <span className="brand-sub">Almahy</span>
+          </div>
+          <span className="muted">{today}</span>
+          <span className={`chip ${role === 'owner' || role === 'hr' ? role : ''}`}>{roleLabel(role)}</span>
+          <span className={`chip ${connection !== 'disconnected' ? 'live' : ''}`}>
+            {connection === 'disconnected' ? 'Offline' : connection === 'waiting' ? 'Connecting…' : 'Live'}
+          </span>
+          <span className={`chip ${sheetOk ? 'live' : ''}`}>
+            {sheetOk ? `Sheet · ${data.employees.length}` : 'Sheet…'}
+          </span>
+          <div style={{ flex: 1 }} />
+          <button type="button" className="btn ghost" onClick={() => void logout()}>
+            Sign out
+          </button>
+        </div>
+        {isHr ? (
+          <nav className="tabs" aria-label="Main">
+            {hrTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`tab ${tab === t.id ? 'active' : ''}`}
+                onClick={() => go(t.id)}
+              >
+                {t.label}
+                {t.badge ? <span className="badge">{t.badge}</span> : null}
+              </button>
+            ))}
+          </nav>
+        ) : (
+          <nav className="tabs">
+            <button type="button" className={`tab ${tab === 'portal' ? 'active' : ''}`} onClick={() => go('portal')}>
+              My Staff Desk
+            </button>
+          </nav>
+        )}
+      </header>
+      <main className="main">
+        {data.sheetSyncNote && canEditHr && (
+          <div
+            className={/fail|error|No access|not enabled|not found|missing/i.test(data.sheetSyncNote) ? 'error-box' : 'status-banner'}
+            role="status"
+          >
+            <strong>Connected</strong>
+            <span>{data.sheetSyncNote}</span>
+            {data.dataSource !== 'empty' && data.dataSource !== 'firestore' && (
+              <span className="muted">· {data.dataSource}</span>
+            )}
+          </div>
+        )}
+        {!data.ready && canEditHr ? (
+          <p className="muted">Loading register…</p>
+        ) : role === 'employee' || tab === 'portal' ? (
+          <PortalView />
+        ) : tab === 'alerts' ? (
+          <AlertsView
+            onOpenEmployee={(code) => {
+              setOpenEmp(code);
+              go('employees');
+            }}
+          />
+        ) : tab === 'employees' ? (
+          <EmployeesView
+            openCode={openEmp}
+            onOpened={() => setOpenEmp(null)}
+            onNewLeave={(code) => {
+              setLeaveEmp(code);
+              go('leaves');
+            }}
+          />
+        ) : tab === 'leaves' ? (
+          <LeavesView presetEmp={leaveEmp} />
+        ) : tab === 'attendance' ? (
+          <AttendanceView />
+        ) : tab === 'overview' ? (
+          <OverviewView />
+        ) : tab === 'quotas' ? (
+          <QuotasView />
+        ) : tab === 'family' ? (
+          <FamilyView />
+        ) : tab === 'activity' ? (
+          <ActivityView />
+        ) : tab === 'access' ? (
+          <AccessView />
+        ) : tab === 'setup' ? (
+          <SettingsView />
+        ) : (
+          <AlertsView
+            onOpenEmployee={(code) => {
+              setOpenEmp(code);
+              go('employees');
+            }}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Shell />
+    </AuthProvider>
+  );
+}
