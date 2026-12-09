@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { SideSheet } from '../components/SideSheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Toast } from '../components/Toast';
 import type { Employee, EmployeeStatus } from '../types';
 import { TRACKED_STATUSES } from '../types';
 import { statusColor, visaStatus } from '../lib/visa';
@@ -61,6 +62,9 @@ export function EmployeesView({
   const [err, setErr] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [confirmArch, setConfirmArch] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
+  const clearToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
     if (openCode) {
@@ -104,22 +108,35 @@ export function EmployeesView({
   };
 
   const save = async () => {
-    if (!editing || !user) return;
+    if (!editing || !user || saving) return;
     const v = validateEmp(editing, employees, isNew ? undefined : editing.code);
     if (v) {
       setErr(v);
+      setToast({ message: v, kind: 'error' });
       return;
     }
     setErr(null);
+    setSaving(true);
+    const name = editing.name;
     const prev = isNew ? null : employees.find((e) => e.code === editing.code) || null;
-    await saveEmployee(editing, user.uid, prev);
-    setEditing(null);
+    try {
+      await saveEmployee(editing, user.uid, prev);
+      setEditing(null);
+      setToast({ message: isNew ? `Added ${name}` : `Saved ${name}`, kind: 'ok' });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Save failed';
+      setErr(msg);
+      setToast({ message: msg, kind: 'error' });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const year = Number(todayISO().slice(0, 4));
 
   return (
     <div className="stack">
+      <Toast message={toast?.message || null} kind={toast?.kind || 'ok'} onDone={clearToast} />
       <div className="toolbar">
         <input
           style={{ maxWidth: 280 }}
@@ -247,8 +264,8 @@ export function EmployeesView({
         footer={
           editing && (
             <div className="row" style={{ marginTop: '1rem' }}>
-              <button type="button" className="btn primary" onClick={() => void save()}>
-                Save
+              <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
+                {saving ? 'Saving…' : 'Save'}
               </button>
               {!isNew && (
                 <button type="button" className="btn" onClick={() => setConfirmArch(true)}>

@@ -129,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!cancelled) setError(authErrorMessage(e));
     });
 
-    let unsub = () => undefined;
+    let unsub: () => void = () => undefined;
     try {
       unsub = onAuthStateChanged(auth, (u) => {
         setUser(u);

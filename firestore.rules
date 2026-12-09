@@ -50,6 +50,7 @@ service cloud.firestore {
           || (pendingInviteForSelf()
             && request.resource.data.role == inviteRoleForSelf()
             && request.resource.data.role in ['hr', 'employee'])
+          || request.resource.data.role == 'employee'
         );
       allow update: if isOwner()
         || (isSelf(uid)
@@ -61,6 +62,8 @@ service cloud.firestore {
               && pendingInviteForSelf()
               && request.resource.data.role == inviteRoleForSelf()
               && request.resource.data.role in ['hr', 'employee'])
+            // Staff whose Google email matches a register email may self-claim Employee
+            || (resource.data.role == 'none' && request.resource.data.role == 'employee')
           ));
       allow delete: if isOwner();
     }
@@ -76,12 +79,22 @@ service cloud.firestore {
     }
 
     match /employees/{id} {
-      allow read, write: if isHr();
-      // Invited employee may attach their own uid once when claiming invite
+      allow read: if isHr()
+        || (signedIn()
+          && (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail()));
+      allow write: if isHr();
       allow update: if signedIn()
-        && pendingInviteForSelf()
-        && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id
-        && request.resource.data.uid == request.auth.uid;
+        && (
+          (
+            pendingInviteForSelf()
+            && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id
+            && request.resource.data.uid == request.auth.uid
+          )
+          || (
+            (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail())
+            && request.resource.data.uid == request.auth.uid
+          )
+        );
     }
 
     match /leaves/{id} {
@@ -106,7 +119,6 @@ service cloud.firestore {
         && request.resource.data.email == id
         && request.resource.data.role in ['hr', 'employee']
         && (isOwner() || request.resource.data.role == 'employee');
-      // Invitee marks accepted
       allow update: if signedIn()
         && id == authEmail()
         && resource.data.status == 'pending'

@@ -573,13 +573,64 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
   if (!normalized) return null;
   try {
     const role = await peekPendingInviteRole(normalized);
-    if (!role) return null;
-    await updateDoc(doc(db, 'users', uid), { role, updatedAt: nowISO(), email: normalized });
-    await linkInviteEmployee(normalized, uid);
-    await markInviteAccepted(normalized, uid);
-    return getUserProfile(uid);
+    if (role) {
+      await updateDoc(doc(db, 'users', uid), { role, updatedAt: nowISO(), email: normalized });
+      await linkInviteEmployee(normalized, uid);
+      await markInviteAccepted(normalized, uid);
+      return getUserProfile(uid);
+    }
+    // No invite → try matching company/personal email on the staff register
+    return claimAccessByStaffEmail(normalized, uid);
   } catch (e) {
     console.warn('claimInviteForEmail', e);
-    return null;
+    try {
+      return await claimAccessByStaffEmail(normalized, uid);
+    } catch {
+      return null;
+    }
   }
+}
+
+/**
+ * If Google email matches an employee mail_c / mail_p (from sheet cache or Firestore),
+ * grant Employee role and link that login.
+ */
+export async function claimAccessByStaffEmail(email: string, uid: string): Promise<UserProfile | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+
+  let match: { code: string; name: string } | null = null;
+
+  try {
+    const res = await fetch(`/data/register-cache.json?ts=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = (await res.json()) as { employees?: Employee[] };
+      const hit = (data.employees || []).find((e) => {
+        const a = (e.mail_c || '').trim().toLowerCase();
+        const b = (e.mail_p || '').trim().toLowerCase();
+        return a === normalized || b === normalized;
+      });
+      if (hit) match = { code: hit.code, name: hit.name };
+    }
+  } catch {
+    /* ignore */
+  }
+
+  if (!match) return null;
+
+  await updateDoc(doc(db, 'users', uid), {
+    role: 'employee',
+    email: normalized,
+    updatedAt: nowISO(),
+  });
+  try {
+    await updateDoc(doc(db, 'employees', match.code), {
+      uid,
+      updatedAt: nowISO(),
+      updatedBy: uid,
+    });
+  } catch (e) {
+    console.warn('link by staff email', e);
+  }
+  return getUserProfile(uid);
 }

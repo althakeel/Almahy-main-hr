@@ -358,19 +358,21 @@ function NoAccessScreen({
     setBusy(true);
     setMsg('Checking for an invitation…');
     try {
-      const claimed = await claimInviteForEmail(email, uid);
+      const claimed = await Promise.race([
+        claimInviteForEmail(email, uid),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+      ]);
       if (claimed && claimed.role !== 'none') {
         setMsg(`Access granted as ${claimed.role}. Opening desk…`);
         onClaimed();
-        // Force a full refresh so role/tabs update cleanly
         window.setTimeout(() => window.location.reload(), 400);
         return;
       }
       setMsg(
-        'No pending invite for this Google email. Ask the Owner (office9.almahy@gmail.com) to invite exactly this address under Settings → Invite staff.',
+        'No matching invite or staff email yet. Owner must set this Google address as the employee company/personal email (or send an invite), then click Check again. Also publish firestore.rules.',
       );
     } catch {
-      setMsg('Could not check invites (Firestore). Ask the Owner to invite this email, then try again.');
+      setMsg('Could not check access (Firestore). Publish firestore.rules, then try again.');
     } finally {
       setBusy(false);
     }
