@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { SUPER_ADMIN_EMAIL } from '../lib/admins';
 import {
   importStaffSheetFromFile,
   importStaffSheetFromGoogle,
+  pushCachedRegisterToFirestore,
   STAFF_SHEET_ID,
   type ImportProgress,
 } from '../lib/sheetImport';
@@ -54,12 +54,32 @@ export function SheetImportPanel({ compact = false }: { compact?: boolean }) {
     <div className="panel stack">
       <h3>{compact ? 'Load Google Sheet' : 'Import from Google Sheet'}</h3>
       <p className="muted">
-        Share the sheet with <strong>{SUPER_ADMIN_EMAIL}</strong> only (a Google email — not firebaseapp.com).
-        Then import below. Data goes into Firebase Auth user session + Firestore when rules allow.
+        Keeps one copy in the Google Sheet and one copy in Firebase. Import refreshes both the app
+        snapshot and Firestore staff / family / quotas.
       </p>
       <div className="row">
         <button type="button" className="btn primary" disabled={importing} onClick={() => void runRemote()}>
           {importing ? 'Importing…' : 'Import from Google Sheet now'}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={importing}
+          onClick={() => {
+            setImporting(true);
+            setResult(null);
+            setStatus('Copying sheet snapshot → Firebase…');
+            void pushCachedRegisterToFirestore(user, (p) => setStatus(p.phase))
+              .then((r) => {
+                setResult(r);
+                setStatus(r.phase);
+                sessionStorage.removeItem('almahy-firestore-sync');
+              })
+              .catch((e) => setStatus(e instanceof Error ? e.message : 'Copy failed'))
+              .finally(() => setImporting(false));
+          }}
+        >
+          Copy sheet → Firebase
         </button>
         <button type="button" className="btn" disabled={importing} onClick={() => fileRef.current?.click()}>
           Upload Excel (.xlsx)

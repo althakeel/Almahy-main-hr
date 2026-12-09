@@ -2,7 +2,7 @@ import { doc, writeBatch } from 'firebase/firestore';
 import type { User as AuthUser } from 'firebase/auth';
 import { db } from './firebase';
 import { nowISO } from './dates';
-import { saveLocalRegister } from './localRegister';
+import { loadLocalRegister, saveLocalRegister } from './localRegister';
 import { parseStaffWorkbook, type ParseIssue } from './sheetParse';
 
 /** Almahy staff register spreadsheet */
@@ -31,7 +31,16 @@ async function fetchWorkbookBytes(): Promise<ArrayBuffer> {
   );
 }
 
-async function persistToFirestore(
+/** Firestore rejects `undefined` fields — strip them before write. */
+function stripUndefined<T extends Record<string, unknown>>(row: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out as T;
+}
+
+export async function persistRegisterToFirestore(
   user: AuthUser,
   employees: ReturnType<typeof parseStaffWorkbook>['employees'],
   family: ReturnType<typeof parseStaffWorkbook>['family'],
@@ -46,21 +55,89 @@ async function persistToFirestore(
     ops = 0;
   };
   for (const emp of employees) {
-    batch.set(doc(db, 'employees', emp.code), { ...emp, updatedBy: user.uid }, { merge: true });
+    batch.set(
+      doc(db, 'employees', emp.code),
+      stripUndefined({ ...emp, updatedBy: user.uid, updatedAt: nowISO() }),
+      { merge: true },
+    );
     ops += 1;
     if (ops >= 400) await flush();
   }
   for (const f of family) {
-    batch.set(doc(db, 'family', f.id!), { ...f, updatedBy: user.uid }, { merge: true });
+    const id = f.id || `fam-${ops}`;
+    batch.set(
+      doc(db, 'family', id),
+      stripUndefined({ ...f, id, updatedBy: user.uid, updatedAt: nowISO() }),
+      { merge: true },
+    );
     ops += 1;
     if (ops >= 400) await flush();
   }
   for (const q of quotas) {
-    batch.set(doc(db, 'quotas', q.id!), { ...q, updatedBy: user.uid }, { merge: true });
+    const id = q.id || `quota-${ops}`;
+    batch.set(
+      doc(db, 'quotas', id),
+      stripUndefined({ ...q, id, updatedBy: user.uid, updatedAt: nowISO() }),
+      { merge: true },
+    );
     ops += 1;
     if (ops >= 400) await flush();
   }
   await flush();
+}
+
+/** Push the bundled/local Google Sheet snapshot into Firestore (Owner). */
+export async function pushCachedRegisterToFirestore(
+  user: AuthUser,
+  onProgress?: (p: ImportProgress) => void,
+): Promise<ImportProgress> {
+  const progress: ImportProgress = { phase: 'Loading sheet snapshot…', imported: 0, issues: [] };
+  onProgress?.({ ...progress });
+
+  let employees = loadLocalRegister()?.employees || [];
+  let family = loadLocalRegister()?.family || [];
+  let quotas = loadLocalRegister()?.quotas || [];
+
+  if (!employees.length) {
+    const res = await fetch(`/data/register-cache.json?ts=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('register-cache.json missing — run npm run sync:sheet');
+    const data = (await res.json()) as {
+      employees?: typeof employees;
+      family?: typeof family;
+      quotas?: typeof quotas;
+    };
+    employees = data.employees || [];
+    family = data.family || [];
+    quotas = data.quotas || [];
+    if (employees.length) {
+      saveLocalRegister({
+        at: nowISO(),
+        employees,
+        family,
+        quotas,
+        source: 'google-sheet',
+        sheetId: STAFF_SHEET_ID,
+      });
+    }
+  }
+
+  if (!employees.length) throw new Error('No staff in sheet snapshot to copy into Firebase.');
+
+  progress.imported = employees.length + family.length + quotas.length;
+  progress.phase = `Saving ${employees.length} staff to Firebase…`;
+  onProgress?.({ ...progress });
+
+  try {
+    await persistRegisterToFirestore(user, employees, family, quotas);
+    progress.firestoreOk = true;
+    progress.phase = `Done — ${employees.length} staff + ${family.length} family + ${quotas.length} quotas → Firebase (sheet copy kept)`;
+  } catch (e) {
+    progress.firestoreOk = false;
+    progress.firestoreError = e instanceof Error ? e.message : 'Firestore write failed';
+    progress.phase = `Firebase copy failed: ${progress.firestoreError}`;
+  }
+  onProgress?.({ ...progress });
+  return progress;
 }
 
 export async function importStaffSheetFromGoogle(
@@ -99,7 +176,7 @@ export async function importStaffSheetFromGoogle(
   progress.phase = 'Saving to Firebase…';
   onProgress?.({ ...progress });
   try {
-    await persistToFirestore(user, parsed.employees, parsed.family, parsed.quotas);
+    await persistRegisterToFirestore(user, parsed.employees, parsed.family, parsed.quotas);
     progress.firestoreOk = true;
     progress.phase = `Done — ${parsed.employees.length} staff from Google Sheet → Firebase`;
   } catch (e) {
@@ -138,7 +215,7 @@ export async function importStaffSheetFromFile(
   progress.phase = 'Saving to Firebase…';
   onProgress?.({ ...progress });
   try {
-    await persistToFirestore(user, parsed.employees, parsed.family, parsed.quotas);
+    await persistRegisterToFirestore(user, parsed.employees, parsed.family, parsed.quotas);
     progress.firestoreOk = true;
     progress.phase = `Done — ${parsed.employees.length} staff imported`;
   } catch (e) {

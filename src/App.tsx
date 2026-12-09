@@ -368,7 +368,7 @@ function NoAccessScreen({
         return;
       }
       setMsg(
-        'No matching invite or staff email yet. Owner must set this Google address as the employee company/personal email (or send an invite), then click Check again. Also publish firestore.rules.',
+        'No matching invite or staff email yet. Ask Owner to import the sheet into Firebase (Settings), or send you an invite, then click Check again.',
       );
     } catch {
       setMsg('Could not check access (Firestore). Publish firestore.rules, then try again.');

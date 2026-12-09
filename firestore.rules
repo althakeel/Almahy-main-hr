@@ -81,18 +81,24 @@ service cloud.firestore {
     match /employees/{id} {
       allow read: if isHr()
         || (signedIn()
+          && resource != null
           && (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail()));
       allow write: if isHr();
-      allow update: if signedIn()
+      // Staff may create/update their own register row when Google email matches sheet emails
+      allow create, update: if signedIn()
+        && request.resource.data.uid == request.auth.uid
         && (
           (
             pendingInviteForSelf()
             && get(/databases/$(database)/documents/invites/$(authEmail())).data.empCode == id
-            && request.resource.data.uid == request.auth.uid
           )
           || (
-            (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail())
-            && request.resource.data.uid == request.auth.uid
+            request.resource.data.mail_c == authEmail()
+            || request.resource.data.mail_p == authEmail()
+          )
+          || (
+            resource != null
+            && (resource.data.mail_c == authEmail() || resource.data.mail_p == authEmail())
           )
         );
     }

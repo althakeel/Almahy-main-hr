@@ -34,7 +34,13 @@ import { yearBalance } from '../lib/leave';
 import { useAuth } from './AuthContext';
 import { todayISO } from '../lib/dates';
 import { hydrateRegisterFromPublicCache, loadLocalRegister } from '../lib/localRegister';
-import { importStaffSheetFromGoogle, STAFF_SHEET_ID } from '../lib/sheetImport';
+import {
+  importStaffSheetFromGoogle,
+  pushCachedRegisterToFirestore,
+  STAFF_SHEET_ID,
+} from '../lib/sheetImport';
+import { collection, getDocs } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 interface DataState {
   employees: Employee[];
@@ -143,29 +149,46 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => unsubs.forEach((u) => u());
   }, [canEditHr]);
 
-  // Auto-pull Google Sheet once for Owner when register is empty
+  // Owner: keep a full copy in Firebase (sheet stays source of truth for refresh)
   useEffect(() => {
     if (!isOwner || !user || !ready) return;
-    if (employees.length > 0) return;
-    if (sessionStorage.getItem('almahy-sheet-autoload') === '1') return;
-    sessionStorage.setItem('almahy-sheet-autoload', '1');
-    setSheetSyncNote('Pulling staff register from Google Sheet…');
-    void importStaffSheetFromGoogle(user, STAFF_SHEET_ID, (p) => {
-      setSheetSyncNote(`${p.phase} (${p.imported})`);
-    })
-      .then((r) => {
+    if (sessionStorage.getItem('almahy-firestore-sync') === '1') return;
+    sessionStorage.setItem('almahy-firestore-sync', '1');
+
+    void (async () => {
+      try {
+        const snap = await getDocs(collection(db, 'employees'));
+        if (!snap.empty) {
+          setSheetSyncNote((prev) => prev || `Firebase · ${snap.size} staff`);
+          return;
+        }
+
+        // Firestore empty — push sheet snapshot (or pull sheet first if cache missing)
+        if (!loadLocalRegister()?.employees?.length) {
+          setSheetSyncNote('Pulling staff register from Google Sheet…');
+          const pulled = await importStaffSheetFromGoogle(user, STAFF_SHEET_ID, (p) => {
+            setSheetSyncNote(`${p.phase} (${p.imported})`);
+          });
+          applyLocalCache(setEmployees, setFamily, setQuotas, setDataSource);
+          if (pulled.firestoreOk) {
+            setSheetSyncNote(
+              `Imported ${pulled.imported} rows from Google Sheet → Firebase`,
+            );
+            return;
+          }
+        }
+
+        setSheetSyncNote('Copying sheet staff into Firebase…');
+        const r = await pushCachedRegisterToFirestore(user, (p) => setSheetSyncNote(p.phase));
         applyLocalCache(setEmployees, setFamily, setQuotas, setDataSource);
-        setSheetSyncNote(
-          r.firestoreOk
-            ? `Imported ${r.imported} rows from Google Sheet → Firebase`
-            : `Imported ${r.imported} rows from Google Sheet (saved in this browser${r.firestoreError ? `; Firebase: ${r.firestoreError}` : ''})`,
-        );
-      })
-      .catch((e) => {
-        sessionStorage.removeItem('almahy-sheet-autoload');
-        setSheetSyncNote(e instanceof Error ? e.message : 'Google Sheet import failed');
-      });
-  }, [isOwner, user, ready, employees.length]);
+        setSheetSyncNote(r.phase);
+        if (!r.firestoreOk) sessionStorage.removeItem('almahy-firestore-sync');
+      } catch (e) {
+        sessionStorage.removeItem('almahy-firestore-sync');
+        setSheetSyncNote(e instanceof Error ? e.message : 'Firebase staff copy failed');
+      }
+    })();
+  }, [isOwner, user, ready]);
 
   const refreshStaffReqs = async () => {
     if (!canEditHr) return;

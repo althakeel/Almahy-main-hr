@@ -593,13 +593,13 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
 
 /**
  * If Google email matches an employee mail_c / mail_p (from sheet cache or Firestore),
- * grant Employee role and link that login.
+ * grant Employee role and link that login (upserts employee doc from sheet cache if missing).
  */
 export async function claimAccessByStaffEmail(email: string, uid: string): Promise<UserProfile | null> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
 
-  let match: { code: string; name: string } | null = null;
+  let match: Employee | null = null;
 
   try {
     const res = await fetch(`/data/register-cache.json?ts=${Date.now()}`, { cache: 'no-store' });
@@ -610,10 +610,19 @@ export async function claimAccessByStaffEmail(email: string, uid: string): Promi
         const b = (e.mail_p || '').trim().toLowerCase();
         return a === normalized || b === normalized;
       });
-      if (hit) match = { code: hit.code, name: hit.name };
+      if (hit) match = hit;
     }
   } catch {
     /* ignore */
+  }
+
+  if (!match) {
+    try {
+      const snap = await getDocs(query(collection(db, 'employees'), where('mail_c', '==', normalized)));
+      if (!snap.empty) match = { ...(snap.docs[0].data() as Employee), code: snap.docs[0].id };
+    } catch {
+      /* ignore */
+    }
   }
 
   if (!match) return null;
@@ -624,11 +633,17 @@ export async function claimAccessByStaffEmail(email: string, uid: string): Promi
     updatedAt: nowISO(),
   });
   try {
-    await updateDoc(doc(db, 'employees', match.code), {
+    const payload: Record<string, unknown> = {
+      ...match,
+      code: match.code,
       uid,
       updatedAt: nowISO(),
       updatedBy: uid,
-    });
+    };
+    for (const k of Object.keys(payload)) {
+      if (payload[k] === undefined) delete payload[k];
+    }
+    await setDoc(doc(db, 'employees', match.code), payload, { merge: true });
   } catch (e) {
     console.warn('link by staff email', e);
   }
