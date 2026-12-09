@@ -216,24 +216,65 @@ export function listenConfig(cb: (cfg: AppConfig) => void): Unsubscribe {
   );
 }
 
+/** Firestore rejects `undefined` — omit those keys (and blank optionals). */
+function cleanDoc<T extends Record<string, unknown>>(row: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (v === undefined) continue;
+    out[k] = v;
+  }
+  return out as T;
+}
+
+function firestoreWriteError(err: unknown): Error {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: string }).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : 'Save failed';
+  if (code === 'permission-denied' || /permission/i.test(msg)) {
+    return new Error(
+      'Firebase blocked the save. Publish firestore.rules (Firestore → Rules), then sign out/in as Owner.',
+    );
+  }
+  if (/unsupported field value|undefined/i.test(msg)) {
+    return new Error('Save failed: invalid empty field. Try again.');
+  }
+  return err instanceof Error ? err : new Error(msg);
+}
+
 export async function saveEmployee(
   emp: Employee,
   by: string,
   prev?: Employee | null,
 ): Promise<void> {
   const ref = doc(db, 'employees', emp.code);
-  const payload = { ...emp, updatedAt: nowISO(), updatedBy: by };
-  await setDoc(ref, payload, { merge: true });
-  await writeAudit({
-    by,
-    action: prev ? 'update' : 'create',
-    path: `employees/${emp.code}`,
-    name: emp.name,
-    changes: diffFields(
-      prev as unknown as Record<string, unknown>,
-      emp as unknown as Record<string, unknown>,
-    ).slice(0, 20),
-  });
+  const payload = cleanDoc({
+    ...emp,
+    code: emp.code.trim(),
+    name: emp.name.trim(),
+    updatedAt: nowISO(),
+    updatedBy: by,
+  } as Record<string, unknown>);
+  try {
+    await setDoc(ref, payload, { merge: true });
+  } catch (e) {
+    throw firestoreWriteError(e);
+  }
+  try {
+    await writeAudit({
+      by,
+      action: prev ? 'update' : 'create',
+      path: `employees/${emp.code}`,
+      name: emp.name,
+      changes: diffFields(
+        prev as unknown as Record<string, unknown>,
+        emp as unknown as Record<string, unknown>,
+      ).slice(0, 20),
+    });
+  } catch (e) {
+    console.warn('audit after saveEmployee', e);
+  }
 }
 
 export async function archiveEmployee(code: string, archived: boolean, by: string, name: string): Promise<void> {

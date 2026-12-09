@@ -6,10 +6,16 @@ import type { AuditEntry } from '../types';
 export async function writeAudit(
   entry: Omit<AuditEntry, 'at'> & { at?: string },
 ): Promise<void> {
-  await addDoc(collection(db, 'audit'), {
-    ...entry,
+  const payload: Record<string, unknown> = {
+    by: entry.by,
+    action: entry.action,
+    path: entry.path,
     at: entry.at || nowISO(),
-  });
+  };
+  if (entry.name !== undefined) payload.name = entry.name;
+  if (entry.changes !== undefined) payload.changes = entry.changes;
+  if (entry.from !== undefined) payload.from = entry.from;
+  await addDoc(collection(db, 'audit'), payload);
 }
 
 export function diffFields(

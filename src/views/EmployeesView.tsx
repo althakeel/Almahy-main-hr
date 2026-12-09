@@ -109,7 +109,16 @@ export function EmployeesView({
 
   const save = async () => {
     if (!editing || !user || saving) return;
-    const v = validateEmp(editing, employees, isNew ? undefined : editing.code);
+    const cleaned: Employee = {
+      ...editing,
+      code: editing.code.trim(),
+      name: editing.name.trim(),
+      mail_c: editing.mail_c?.trim() || undefined,
+      mail_p: editing.mail_p?.trim() || undefined,
+      mob_c: editing.mob_c?.trim() || undefined,
+      mob_p: editing.mob_p?.trim() || undefined,
+    };
+    const v = validateEmp(cleaned, employees, isNew ? undefined : cleaned.code);
     if (v) {
       setErr(v);
       setToast({ message: v, kind: 'error' });
@@ -117,10 +126,10 @@ export function EmployeesView({
     }
     setErr(null);
     setSaving(true);
-    const name = editing.name;
-    const prev = isNew ? null : employees.find((e) => e.code === editing.code) || null;
+    const name = cleaned.name;
+    const prev = isNew ? null : employees.find((e) => e.code === cleaned.code) || null;
     try {
-      await saveEmployee(editing, user.uid, prev);
+      await saveEmployee(cleaned, user.uid, prev);
       setEditing(null);
       setToast({ message: isNew ? `Added ${name}` : `Saved ${name}`, kind: 'ok' });
     } catch (e) {
