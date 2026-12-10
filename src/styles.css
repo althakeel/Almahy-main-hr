@@ -1441,7 +1441,38 @@ code {
 
 .leave-approval-checks {
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.leave-tick {
+  appearance: none;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #334155;
+  border-radius: 8px;
+  padding: 0.35rem 0.55rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.leave-tick:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.leave-tick.on.ok {
+  border-color: var(--green);
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+.leave-tick.on.no {
+  border-color: var(--red);
+  background: rgba(225, 29, 72, 0.1);
+  color: #be123c;
 }
 
 .leave-doc-foot {

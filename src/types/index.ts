@@ -116,6 +116,15 @@ export interface Employee {
   updatedBy?: string;
 }
 
+export type LeaveDecision = 'Approved' | 'Rejected';
+
+export interface LeaveApproval {
+  decision?: LeaveDecision;
+  name?: string;
+  at?: string;
+  by?: string;
+}
+
 export interface Leave {
   id?: string;
   ref: string;
@@ -135,6 +144,12 @@ export interface Leave {
   handover?: string;
   returned?: string;
   fromReq?: string;
+  /** Direct manager sign-off */
+  mgrApproval?: LeaveApproval;
+  /** Human Resources sign-off */
+  hrApproval?: LeaveApproval;
+  /** General manager / Owner sign-off */
+  gmApproval?: LeaveApproval;
   createdAt?: string;
   createdBy?: string;
   decidedAt?: string;

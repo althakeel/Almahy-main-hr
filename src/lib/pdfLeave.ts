@@ -289,16 +289,22 @@ export function downloadLeavePdf(
 
   // 6. Approvals
   section('6. Approvals');
-  const roles = ['Direct manager', 'Human Resources', 'General manager'];
+  const roles: { label: string; ap?: Leave['mgrApproval'] }[] = [
+    { label: 'Direct manager', ap: leave.mgrApproval },
+    { label: 'Human Resources', ap: leave.hrApproval },
+    { label: 'General manager', ap: leave.gmApproval },
+  ];
   const gap = 2;
   const boxW = (width - gap * 2) / 3;
-  const boxH = 30;
+  const boxH = 32;
   if (y + boxH > 280) {
     doc.addPage();
     y = 16;
   }
   roles.forEach((role, i) => {
     const x = left + i * (boxW + gap);
+    const approved = role.ap?.decision === 'Approved';
+    const rejected = role.ap?.decision === 'Rejected';
     doc.setDrawColor(175);
     doc.setLineWidth(0.35);
     doc.setFillColor(255, 255, 255);
@@ -306,21 +312,31 @@ export function downloadLeavePdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(...INK);
-    doc.text(role, x + 2, y + 5);
+    doc.text(role.label, x + 2, y + 5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.rect(x + 2, y + 7.5, 2.8, 2.8);
+    if (approved) doc.text('X', x + 2.55, y + 9.8);
     doc.text('Approved', x + 6.2, y + 9.8);
     doc.rect(x + 28, y + 7.5, 2.8, 2.8);
+    if (rejected) doc.text('X', x + 28.55, y + 9.8);
     doc.text('Rejected', x + 32.2, y + 9.8);
     doc.setTextColor(...MUTED);
     doc.setFontSize(6.5);
     doc.text('Name', x + 2, y + 15.5);
-    underline(x + 2, x + boxW - 2, y + 18.5);
-    doc.text('Signature', x + 2, y + 22.5);
-    underline(x + 2, x + 26, y + 25.5);
-    doc.text('Date', x + 28, y + 22.5);
-    underline(x + 28, x + boxW - 2, y + 25.5);
+    doc.setTextColor(...INK);
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text(safe(role.ap?.name || ''), x + 2, y + 18.2);
+    doc.setFont('helvetica', 'normal');
+    underline(x + 2, x + boxW - 2, y + 19);
+    doc.setTextColor(...MUTED);
+    doc.setFontSize(6.5);
+    doc.text('Date', x + 2, y + 23.5);
+    doc.setTextColor(...INK);
+    doc.setFontSize(7.5);
+    doc.text(dmy(role.ap?.at) || '', x + 2, y + 26.5);
+    underline(x + 2, x + boxW - 2, y + 27.5);
   });
   y += boxH + 6;
 

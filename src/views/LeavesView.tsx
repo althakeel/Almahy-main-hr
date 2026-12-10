@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { SideSheet } from '../components/SideSheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import type { Leave, LeaveStatus } from '../types';
+import type { Leave, LeaveApproval, LeaveDecision, LeaveStatus } from '../types';
 import { LEAVE_TYPES } from '../types';
 import {
   balanceForLeave,
@@ -29,8 +29,24 @@ const blank = (empCode = '', empName = ''): Leave => ({
   createdAt: nowISO(),
 });
 
+type ApprovalKey = 'mgrApproval' | 'hrApproval' | 'gmApproval';
+
+function statusFromApprovals(l: Leave): LeaveStatus {
+  const decisions = [l.mgrApproval?.decision, l.hrApproval?.decision, l.gmApproval?.decision];
+  if (decisions.includes('Rejected')) return 'Rejected';
+  // Final when HR + GM both approved (manager optional)
+  if (l.hrApproval?.decision === 'Approved' && l.gmApproval?.decision === 'Approved') {
+    return 'Approved';
+  }
+  if (l.gmApproval?.decision === 'Approved' && !l.hrApproval?.decision) {
+    return 'Approved';
+  }
+  if (l.status === 'Cancelled') return 'Cancelled';
+  return 'Requested';
+}
+
 export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
-  const { user, isOwner } = useAuth();
+  const { user, profile, isOwner, canEditHr } = useAuth();
   const { employees, leaves, config, staffReqs, refreshStaffReqs } = useData();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -95,16 +111,54 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
     return null;
   };
 
+  const setApproval = (key: ApprovalKey, decision: LeaveDecision | undefined) => {
+    if (!editing || !user) return;
+    const name = profile?.displayName || profile?.email || user.email || 'Approver';
+    const nextApproval: LeaveApproval | undefined = decision
+      ? { decision, name, at: todayISO(), by: user.uid }
+      : undefined;
+    const next: Leave = { ...editing, [key]: nextApproval };
+    // Keep overall status in sync with ticks
+    if (!decision && editing.status !== 'Cancelled') {
+      next.status = statusFromApprovals({ ...next, [key]: undefined });
+    } else if (decision) {
+      next.status = statusFromApprovals(next);
+      if (next.status === 'Approved' || next.status === 'Rejected') {
+        next.decidedAt = nowISO();
+        next.decidedBy = user.uid;
+      }
+    }
+    setEditing(next);
+  };
+
   const persist = async (statusOverride?: LeaveStatus) => {
     if (!editing || !user) return;
     let l = recalc(editing);
     if (statusOverride) {
+      const name = profile?.displayName || profile?.email || user.email || 'Approver';
+      const stamp: LeaveApproval = {
+        decision: statusOverride === 'Rejected' ? 'Rejected' : 'Approved',
+        name,
+        at: todayISO(),
+        by: user.uid,
+      };
       l = {
         ...l,
         status: statusOverride,
         decidedAt: nowISO(),
         decidedBy: user.uid,
       };
+      // Footer Approve/Reject also stamps HR (and Owner → GM)
+      if (statusOverride === 'Approved' || statusOverride === 'Rejected') {
+        l.hrApproval = l.hrApproval?.decision ? l.hrApproval : stamp;
+        if (isOwner) l.gmApproval = l.gmApproval?.decision ? l.gmApproval : stamp;
+      }
+    } else {
+      l = { ...l, status: statusFromApprovals(l) };
+      if (l.status === 'Approved' || l.status === 'Rejected') {
+        l.decidedAt = l.decidedAt || nowISO();
+        l.decidedBy = l.decidedBy || user.uid;
+      }
     }
     const v = validate(l);
     if (v) {
@@ -676,18 +730,65 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
 
                   <section className="leave-sec">
                     <h3>6. Approvals</h3>
+                    <p className="muted" style={{ marginTop: 0 }}>
+                      HR can tick Human Resources. Owner can tick General manager (and Direct manager).
+                      Then Save — or use Approve / Reject in the footer.
+                    </p>
                     <div className="leave-approvals">
-                      {['Direct manager', 'Human Resources', 'General manager'].map((role) => (
-                        <div key={role} className="leave-approval-box">
-                          <strong>{role}</strong>
-                          <div className="leave-approval-checks">
-                            <span>☐ Approved</span>
-                            <span>☐ Rejected</span>
+                      {(
+                        [
+                          {
+                            key: 'mgrApproval' as const,
+                            label: 'Direct manager',
+                            canEdit: isOwner || canEditHr,
+                          },
+                          {
+                            key: 'hrApproval' as const,
+                            label: 'Human Resources',
+                            canEdit: canEditHr || isOwner,
+                          },
+                          {
+                            key: 'gmApproval' as const,
+                            label: 'General manager',
+                            canEdit: isOwner,
+                          },
+                        ] as const
+                      ).map(({ key, label, canEdit }) => {
+                        const ap = editing[key];
+                        const approved = ap?.decision === 'Approved';
+                        const rejected = ap?.decision === 'Rejected';
+                        return (
+                          <div key={key} className="leave-approval-box">
+                            <strong>{label}</strong>
+                            <div className="leave-approval-checks">
+                              <button
+                                type="button"
+                                className={`leave-tick ${approved ? 'on ok' : ''}`}
+                                disabled={!canEdit}
+                                onClick={() =>
+                                  setApproval(key, approved ? undefined : 'Approved')
+                                }
+                              >
+                                {approved ? '☑' : '☐'} Approved
+                              </button>
+                              <button
+                                type="button"
+                                className={`leave-tick ${rejected ? 'on no' : ''}`}
+                                disabled={!canEdit}
+                                onClick={() =>
+                                  setApproval(key, rejected ? undefined : 'Rejected')
+                                }
+                              >
+                                {rejected ? '☑' : '☐'} Rejected
+                              </button>
+                            </div>
+                            <div className="muted">
+                              Name {ap?.name || (canEdit ? '— tap to decide —' : '________')}
+                            </div>
+                            <div className="muted">Date {ap?.at || '____'}</div>
                           </div>
-                          <div className="muted">Name ________</div>
-                          <div className="muted">Signature ____ · Date ____</div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </section>
 
