@@ -1,8 +1,12 @@
-import { useEffect, type ReactNode } from 'react';
+'use client';
+
+import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 export function SideSheet({
   open,
   title,
+  subtitle,
   onClose,
   children,
   footer,
@@ -10,11 +14,14 @@ export function SideSheet({
 }: {
   open: boolean;
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
 }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,24 +40,36 @@ export function SideSheet({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
-  return (
+  useEffect(() => {
+    if (!open) return;
+    const el = bodyRef.current;
+    if (el) {
+      el.scrollTop = 0;
+      el.focus({ preventScroll: true });
+    }
+  }, [open, title]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <aside
         className={`sheet${wide ? ' sheet-wide' : ''}`}
         onClick={(e) => e.stopPropagation()}
-        onWheel={(e) => e.stopPropagation()}
         aria-label={title}
         role="dialog"
         aria-modal="true"
       >
         <header className="sheet-head">
-          <h2 className="sheet-title">{title || 'Details'}</h2>
+          <div className="sheet-head-text">
+            <h2 className="sheet-title">{title || 'Details'}</h2>
+            {subtitle ? <p className="sheet-sub">{subtitle}</p> : null}
+          </div>
           <button type="button" className="btn sheet-close" onClick={onClose} aria-label="Close">
             Close
           </button>
         </header>
-        <div className="sheet-body" tabIndex={0}>
+        <div className="sheet-body" ref={bodyRef} tabIndex={-1}>
           {children ?? (
             <div className="empty-state" role="status">
               <div className="empty-mark" aria-hidden>
@@ -63,6 +82,7 @@ export function SideSheet({
         </div>
         {footer ? <footer className="sheet-foot">{footer}</footer> : null}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

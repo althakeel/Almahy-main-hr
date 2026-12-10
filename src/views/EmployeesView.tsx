@@ -56,6 +56,37 @@ function withSelectOptions(options: string[], value?: string): string[] {
   return options;
 }
 
+function isBlank(v: unknown): boolean {
+  return v == null || v === '';
+}
+
+function EmptyHint({ show }: { show: boolean }) {
+  if (!show) return null;
+  return <span className="sheet-field-empty">No information — add below</span>;
+}
+
+function missingFields(emp: Employee): string[] {
+  const gaps: string[] = [];
+  if (isBlank(emp.title)) gaps.push('Title');
+  if (isBlank(emp.nat)) gaps.push('Nationality');
+  if (isBlank(emp.sex)) gaps.push('Sex');
+  if (isBlank(emp.birth)) gaps.push('Birth date');
+  if (isBlank(emp.work)) gaps.push('Works for');
+  if (isBlank(emp.spons)) gaps.push('Visa sponsor');
+  if (isBlank(emp.vtype)) gaps.push('Visa type');
+  if (isBlank(emp.hire)) gaps.push('Hire date');
+  if (isBlank(emp.vexp) && emp.cat !== 'Remote Contract') gaps.push('Visa expiry');
+  if (emp.sal == null) gaps.push('Salary');
+  if (isBlank(emp.method)) gaps.push('Pay method');
+  if (isBlank(emp.exch)) gaps.push('Exchange / bank');
+  if (isBlank(emp.ins)) gaps.push('Insurance');
+  if (isBlank(emp.managerCode)) gaps.push('Manager');
+  if (isBlank(emp.hrCode)) gaps.push('HR approver');
+  if (isBlank(emp.mob_c) && isBlank(emp.mob_p)) gaps.push('Mobile');
+  if (isBlank(emp.mail_c) && isBlank(emp.mail_p)) gaps.push('Email');
+  return gaps;
+}
+
 function validateEmp(emp: Employee, all: Employee[], editingCode?: string): string | null {
   if (!emp.name.trim()) return 'Name is required';
   if (!emp.code.trim()) return 'Code is required';
@@ -321,13 +352,21 @@ export function EmployeesView({
                     : undefined;
                   const hr = e.hrCode ? employees.find((x) => x.code === e.hrCode) : undefined;
                   return (
-                    <tr key={e.code}>
+                    <tr
+                      key={e.code}
+                      className="row-click"
+                      onClick={() => openEmployee(e, false)}
+                      style={{ cursor: 'pointer' }}
+                    >
                       <td>{e.code}</td>
                       <td>
                         <button
                           type="button"
                           className="linkish"
-                          onClick={() => openEmployee(e, false)}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            openEmployee(e, false);
+                          }}
                         >
                           {e.name}
                         </button>
@@ -338,18 +377,26 @@ export function EmployeesView({
                         )}
                       </td>
                       <td>{e.cat}</td>
-                      <td>{e.work}</td>
-                      <td>{mgr ? mgr.name.split(' ')[0] : e.managerCode || '—'}</td>
-                      <td>{hr ? hr.name.split(' ')[0] : e.hrCode || '—'}</td>
-                      <td>{e.spons}</td>
-                      <td>{e.vtype === 'Visit Visa' ? e.visit : e.vexp}</td>
+                      <td>{e.work || <span className="muted">No info</span>}</td>
+                      <td>{mgr ? mgr.name.split(' ')[0] : <span className="muted">No info</span>}</td>
+                      <td>{hr ? hr.name.split(' ')[0] : <span className="muted">No info</span>}</td>
+                      <td>{e.spons || <span className="muted">No info</span>}</td>
+                      <td>
+                        {e.vtype === 'Visit Visa'
+                          ? e.visit || <span className="muted">No info</span>
+                          : e.vexp || <span className="muted">No info</span>}
+                      </td>
                       <td>{/* days filled visually via pill */}</td>
                       <td>
                         <span className={`pill ${statusColor(vs)}`}>{vs}</span>
                       </td>
-                      <td className={e.pexp && e.pexp <= todayISO() ? 'warn' : ''}>{e.pexp}</td>
-                      <td>{e.sal != null ? `${e.sal} ${e.cur || 'AED'}` : ''}</td>
-                      <td>{e.exch || e.method}</td>
+                      <td className={e.pexp && e.pexp <= todayISO() ? 'warn' : ''}>
+                        {e.pexp || <span className="muted">No info</span>}
+                      </td>
+                      <td>
+                        {e.sal != null ? `${e.sal} ${e.cur || 'AED'}` : <span className="muted">No info</span>}
+                      </td>
+                      <td>{e.exch || e.method || <span className="muted">No info</span>}</td>
                     </tr>
                   );
                 })}
@@ -377,12 +424,20 @@ export function EmployeesView({
 
       <SideSheet
         open={!!editing}
+        wide
         title={
           isNew
             ? 'Add employee'
             : editing
-              ? `${editing.code ? `${editing.code} · ` : ''}${editing.name || 'Employee'}`
+              ? editing.name || 'Employee'
               : 'Employee'
+        }
+        subtitle={
+          editing && !isNew
+            ? `${editing.code || 'No code'} · ${editing.cat}${editing.work ? ` · ${editing.work}` : ''}`
+            : isNew
+              ? 'Create a new staff record'
+              : undefined
         }
         onClose={() => setEditing(null)}
         footer={
@@ -408,6 +463,27 @@ export function EmployeesView({
       >
         {editing && (
           <div className="stack">
+            <nav className="sheet-sec-nav" aria-label="Sections">
+              {(
+                [
+                  ['emp-basics', 'Basics'],
+                  ['emp-employment', 'Employment'],
+                  ['emp-salary', 'Salary'],
+                  ['emp-documents', 'Documents'],
+                  ['emp-leave', 'Leave'],
+                  ['emp-access', 'Access'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="sheet-sec-btn"
+                  onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
             <div className="row">
               <span className={`pill ${statusColor(visaStatus(editing, config.th))}`}>
                 {visaStatus(editing, config.th)}
@@ -438,7 +514,15 @@ export function EmployeesView({
                 {err}
               </div>
             )}
-            <h3>Basics</h3>
+            {!isNew && missingFields(editing).length > 0 && (
+              <div className="sheet-missing" role="status">
+                <strong>Missing information ({missingFields(editing).length})</strong>
+                Fill the empty fields below, then Save. Gaps:{' '}
+                {missingFields(editing).slice(0, 8).join(', ')}
+                {missingFields(editing).length > 8 ? '…' : ''}
+              </div>
+            )}
+            <h3 id="emp-basics">Basics</h3>
             <div className="form-grid">
               <label>
                 Code
@@ -454,7 +538,12 @@ export function EmployeesView({
               </label>
               <label>
                 Title
-                <input value={editing.title || ''} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                <input
+                  value={editing.title || ''}
+                  placeholder="No information"
+                  onChange={(e) => setEditing({ ...editing, title: e.target.value })}
+                />
+                <EmptyHint show={isBlank(editing.title)} />
               </label>
               <label>
                 Status
@@ -469,11 +558,21 @@ export function EmployeesView({
               </label>
               <label>
                 Nationality
-                <input value={editing.nat || ''} onChange={(e) => setEditing({ ...editing, nat: e.target.value })} />
+                <input
+                  value={editing.nat || ''}
+                  placeholder="No information"
+                  onChange={(e) => setEditing({ ...editing, nat: e.target.value })}
+                />
+                <EmptyHint show={isBlank(editing.nat)} />
               </label>
               <label>
                 Sex
-                <input value={editing.sex || ''} onChange={(e) => setEditing({ ...editing, sex: e.target.value })} />
+                <input
+                  value={editing.sex || ''}
+                  placeholder="No information"
+                  onChange={(e) => setEditing({ ...editing, sex: e.target.value })}
+                />
+                <EmptyHint show={isBlank(editing.sex)} />
               </label>
               <label>
                 Birth
@@ -482,36 +581,40 @@ export function EmployeesView({
                   value={dateInputValue(editing.birth)}
                   onChange={(e) => setEditing({ ...editing, birth: e.target.value })}
                 />
+                <EmptyHint show={isBlank(editing.birth)} />
               </label>
             </div>
-            <h3>Employment</h3>
+            <h3 id="emp-employment">Employment</h3>
             <div className="form-grid">
               <label>
                 Works for
                 <select value={editing.work || ''} onChange={(e) => setEditing({ ...editing, work: e.target.value })}>
-                  <option value="">—</option>
+                  <option value="">No information</option>
                   {withSelectOptions(config.lists?.companies || [], editing.work).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
+                <EmptyHint show={isBlank(editing.work)} />
               </label>
               <label>
                 Visa sponsor
                 <select value={editing.spons || ''} onChange={(e) => setEditing({ ...editing, spons: e.target.value })}>
-                  <option value="">—</option>
+                  <option value="">No information</option>
                   {withSelectOptions(config.lists?.companies || [], editing.spons).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
+                <EmptyHint show={isBlank(editing.spons)} />
               </label>
               <label>
                 Visa type
                 <select value={editing.vtype || ''} onChange={(e) => setEditing({ ...editing, vtype: e.target.value })}>
-                  <option value="">—</option>
+                  <option value="">No information</option>
                   {withSelectOptions(config.lists?.vtype || [], editing.vtype).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
+                <EmptyHint show={isBlank(editing.vtype)} />
               </label>
               <label>
                 Hire date
@@ -520,6 +623,7 @@ export function EmployeesView({
                   value={dateInputValue(editing.hire)}
                   onChange={(e) => setEditing({ ...editing, hire: e.target.value })}
                 />
+                <EmptyHint show={isBlank(editing.hire)} />
               </label>
               <label>
                 Left date
@@ -548,7 +652,7 @@ export function EmployeesView({
                 </select>
               </label>
             </div>
-            <h3>Salary</h3>
+            <h3 id="emp-salary">Salary</h3>
             <div className="form-grid">
               <label>
                 Salary
@@ -579,31 +683,34 @@ export function EmployeesView({
               <label>
                 Method
                 <select value={editing.method || ''} onChange={(e) => setEditing({ ...editing, method: e.target.value })}>
-                  <option value="">—</option>
+                  <option value="">No information</option>
                   {withSelectOptions(config.lists?.method || [], editing.method).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
+                <EmptyHint show={isBlank(editing.method)} />
               </label>
               <label>
                 Exchange / bank
                 <select value={editing.exch || ''} onChange={(e) => setEditing({ ...editing, exch: e.target.value })}>
-                  <option value="">—</option>
+                  <option value="">No information</option>
                   {withSelectOptions(config.lists?.exch || [], editing.exch).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
+                <EmptyHint show={isBlank(editing.exch)} />
               </label>
               <label>
                 Insurance
                 <select value={editing.ins || ''} onChange={(e) => setEditing({ ...editing, ins: e.target.value })}>
-                  <option value="">—</option>
+                  <option value="">No information</option>
                   <option>COVERED</option>
                   <option>NOT APPLICABLE</option>
                 </select>
+                <EmptyHint show={isBlank(editing.ins)} />
               </label>
             </div>
-            <h3>Documents</h3>
+            <h3 id="emp-documents">Documents</h3>
             <div className="form-grid">
               {(
                 [
@@ -761,7 +868,7 @@ export function EmployeesView({
                 ))}
               </div>
             )}
-            <h3>Leave entitlement</h3>
+            <h3 id="emp-leave">Leave entitlement</h3>
             <div className="form-grid">
               <label>
                 Annual days (blank = default {config.leaveEnt})
@@ -790,7 +897,7 @@ export function EmployeesView({
                 />
               </label>
             </div>
-            <h3>Leave approvers</h3>
+            <h3 id="emp-access">Leave approvers</h3>
             <p className="muted" style={{ marginTop: 0 }}>
               For each staff member, pick who must approve their leave: Manager first, then HR, then
               CFO / Owner.

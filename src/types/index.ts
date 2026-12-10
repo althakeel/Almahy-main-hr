@@ -267,6 +267,8 @@ export type SeparationStatus = LeaveStatus;
 
 export interface StaffResignation {
   id?: string;
+  empCode?: string;
+  empName?: string;
   lastDay: string;
   noticeDays?: number;
   reason: string;

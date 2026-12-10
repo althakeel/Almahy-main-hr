@@ -60,6 +60,7 @@ export function PortalView() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ownLeaves, setOwnLeaves] = useState<Leave[]>([]);
+  const [desk, setDesk] = useState<'leave' | 'resign'>('leave');
 
   const today = todayISO();
   const ym = today.slice(0, 7);
@@ -282,6 +283,8 @@ export function PortalView() {
       return;
     }
     await submitStaffResignation(user.uid, {
+      empCode: sum?.code || sum?.emp,
+      empName: sum?.name || profile?.displayName,
       lastDay: resignLastDay,
       noticeDays: resignNotice,
       reason: resignReason.trim(),
@@ -305,15 +308,39 @@ export function PortalView() {
         <h1 className="display" style={{ fontSize: '2.4rem' }}>
           Hello, {firstName}
         </h1>
-        {sum?.emp ? (
+        {sum?.emp || sum?.code ? (
           <p className="muted">
-            {sum.title} · {sum.company} · {sum.code}
+            {sum.title} · {sum.company} · {sum.code || sum.emp}
           </p>
         ) : (
           <p className="muted">
-            HR has not linked this login to your employee record yet. You can already request leave.
+            HR has not linked this login to your employee record yet. Ask HR to link you before submitting leave or resignation.
           </p>
         )}
+      </div>
+
+      <div className="portal-desk-tabs" role="tablist" aria-label="Staff requests">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={desk === 'leave'}
+          className={`portal-desk-tab ${desk === 'leave' ? 'on' : ''}`}
+          onClick={() => setDesk('leave')}
+        >
+          Request leave
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={desk === 'resign'}
+          className={`portal-desk-tab ${desk === 'resign' ? 'on' : ''}`}
+          onClick={() => setDesk('resign')}
+        >
+          Request resignation
+          {resignReqs.some((r) => r.status === 'Submitted' || r.status === 'In review') ? (
+            <span className="badge">Open</span>
+          ) : null}
+        </button>
       </div>
 
       <div className="panel stack">
@@ -362,7 +389,7 @@ export function PortalView() {
         </div>
       </div>
 
-      <div className="panel stack leave-form-wrap">
+      {desk === 'leave' && <div className="panel stack leave-form-wrap">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ margin: 0 }}>Request leave</h3>
           <div className="row">
@@ -599,11 +626,11 @@ export function PortalView() {
             Submit request
           </button>
         </div>
-      </div>
+      </div>}
 
-      <div className="panel stack leave-form-wrap">
+      {desk === 'resign' && <div className="panel stack leave-form-wrap">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0 }}>Resign from the company</h3>
+          <h3 style={{ margin: 0 }}>Request resignation</h3>
           <div className="row">
             <button type="button" className="btn" onClick={downloadResignForm}>
               Download PDF
@@ -770,9 +797,9 @@ export function PortalView() {
             Submit resignation
           </button>
         </div>
-      </div>
+      </div>}
 
-      <div className="panel stack">
+      {desk === 'leave' && <div className="panel stack">
         <h3>My leave requests</h3>
         {reqs.length === 0 && <p className="muted">No leave requests yet</p>}
         {reqs
@@ -840,9 +867,9 @@ export function PortalView() {
               </div>
             </div>
           ))}
-      </div>
+      </div>}
 
-      <div className="panel stack">
+      {desk === 'resign' && <div className="panel stack">
         <h3>My resignation requests</h3>
         {resignReqs.length === 0 && <p className="muted">No resignation requests yet</p>}
         {resignReqs
@@ -899,16 +926,16 @@ export function PortalView() {
               </div>
             </div>
           ))}
-      </div>
+      </div>}
 
-      <div className="panel stack">
+      {desk === 'leave' && <div className="panel stack">
         <h3>My leave record {bal?.year}</h3>
         {(sum?.leaves || []).map((l) => (
           <div key={l.ref}>
             {l.ref} · {l.type} · {l.start}–{l.end} · {l.status}
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="panel stack">
         <h3>My attendance this month</h3>

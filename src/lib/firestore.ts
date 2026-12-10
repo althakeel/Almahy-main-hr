@@ -426,7 +426,12 @@ export async function listAllStaffResignations(): Promise<
         for (const r of reqs.docs) {
           const req = { id: r.id, ...(r.data() as StaffResignation) };
           if (req.status === 'Submitted' || req.status === 'In review') {
-            rows.push({ uid, empName: profile.displayName || profile.email, empId: undefined, req });
+            rows.push({
+              uid,
+              empName: req.empName || profile.displayName || profile.email,
+              empId: req.empCode,
+              req,
+            });
           }
         }
         return rows;
