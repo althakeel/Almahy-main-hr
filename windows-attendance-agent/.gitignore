@@ -1,0 +1,4 @@
+config.json
+*.exe
+session.json
+state.json

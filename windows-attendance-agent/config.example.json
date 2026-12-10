@@ -1,0 +1,9 @@
+{
+  "apiKey": "YOUR_FIREBASE_WEB_API_KEY",
+  "projectId": "almahy-hr-systems",
+  "email": "staff@example.com",
+  "password": "set-on-first-run-or-here",
+  "appUrl": "https://almahy-main-hr.vercel.app",
+  "autoCheckInOnStart": true,
+  "timezone": "Asia/Dubai"
+}
