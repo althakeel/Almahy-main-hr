@@ -30,9 +30,15 @@ export function SideSheet({
   if (!open) return null;
   return (
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
-      <aside className="sheet" onClick={(e) => e.stopPropagation()} aria-label={title} role="dialog" aria-modal="true">
+      <aside
+        className="sheet"
+        onClick={(e) => e.stopPropagation()}
+        aria-label={title}
+        role="dialog"
+        aria-modal="true"
+      >
         <header className="sheet-head">
-          <h2 className="sheet-title">{title}</h2>
+          <h2 className="sheet-title">{title || 'Details'}</h2>
           <button type="button" className="btn sheet-close" onClick={onClose} aria-label="Close">
             Close
           </button>

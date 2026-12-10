@@ -115,10 +115,28 @@ export async function ensureUserSkeleton(
   return profile;
 }
 
+export function mergeConfig(raw?: Partial<AppConfig> | null): AppConfig {
+  const data = raw || {};
+  return {
+    ...DEFAULT_CONFIG,
+    ...data,
+    th: { ...DEFAULT_CONFIG.th, ...(data.th || {}) },
+    lists: {
+      companies: data.lists?.companies?.length ? data.lists.companies : DEFAULT_CONFIG.lists.companies,
+      exch: data.lists?.exch?.length ? data.lists.exch : DEFAULT_CONFIG.lists.exch,
+      vtype: data.lists?.vtype?.length ? data.lists.vtype : DEFAULT_CONFIG.lists.vtype,
+      method: data.lists?.method?.length ? data.lists.method : DEFAULT_CONFIG.lists.method,
+      reason: data.lists?.reason?.length ? data.lists.reason : DEFAULT_CONFIG.lists.reason,
+      cur: data.lists?.cur?.length ? data.lists.cur : DEFAULT_CONFIG.lists.cur,
+    },
+    office: { ...DEFAULT_CONFIG.office, ...(data.office || {}) },
+  };
+}
+
 export async function getConfig(): Promise<AppConfig> {
   const snap = await getDoc(doc(db, 'config', 'main'));
   if (!snap.exists()) return DEFAULT_CONFIG;
-  return { ...DEFAULT_CONFIG, ...(snap.data() as AppConfig) };
+  return mergeConfig(snap.data() as AppConfig);
 }
 
 export async function saveConfig(cfg: AppConfig, by: string): Promise<void> {
@@ -210,7 +228,7 @@ export function listenConfig(cb: (cfg: AppConfig) => void): Unsubscribe {
     doc(db, 'config', 'main'),
     (snap) => {
       if (!snap.exists()) cb(DEFAULT_CONFIG);
-      else cb({ ...DEFAULT_CONFIG, ...(snap.data() as AppConfig) });
+      else cb(mergeConfig(snap.data() as AppConfig));
     },
     () => cb(DEFAULT_CONFIG),
   );

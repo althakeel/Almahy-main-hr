@@ -21,6 +21,26 @@ const emptyEmp = (): Employee => ({
   archived: false,
 });
 
+/** HTML date inputs require YYYY-MM-DD; sheet/Firestore sometimes store other shapes. */
+function dateInputValue(v: unknown): string {
+  if (v == null || v === '') return '';
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (m) {
+    const dd = m[1].padStart(2, '0');
+    const mm = m[2].padStart(2, '0');
+    return `${m[3]}-${mm}-${dd}`;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return s.slice(0, 10);
+  return '';
+}
+
+function withSelectOptions(options: string[], value?: string): string[] {
+  if (value && !options.includes(value)) return [...options, value];
+  return options;
+}
+
 function validateEmp(emp: Employee, all: Employee[], editingCode?: string): string | null {
   if (!emp.name.trim()) return 'Name is required';
   if (!emp.code.trim()) return 'Code is required';
@@ -361,7 +381,11 @@ export function EmployeesView({
               </label>
               <label>
                 Birth
-                <input type="date" value={editing.birth || ''} onChange={(e) => setEditing({ ...editing, birth: e.target.value })} />
+                <input
+                  type="date"
+                  value={dateInputValue(editing.birth)}
+                  onChange={(e) => setEditing({ ...editing, birth: e.target.value })}
+                />
               </label>
             </div>
             <h3>Employment</h3>
@@ -370,7 +394,7 @@ export function EmployeesView({
                 Works for
                 <select value={editing.work || ''} onChange={(e) => setEditing({ ...editing, work: e.target.value })}>
                   <option value="">—</option>
-                  {config.lists.companies.map((c) => (
+                  {withSelectOptions(config.lists?.companies || [], editing.work).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -379,7 +403,7 @@ export function EmployeesView({
                 Visa sponsor
                 <select value={editing.spons || ''} onChange={(e) => setEditing({ ...editing, spons: e.target.value })}>
                   <option value="">—</option>
-                  {config.lists.companies.map((c) => (
+                  {withSelectOptions(config.lists?.companies || [], editing.spons).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -388,24 +412,32 @@ export function EmployeesView({
                 Visa type
                 <select value={editing.vtype || ''} onChange={(e) => setEditing({ ...editing, vtype: e.target.value })}>
                   <option value="">—</option>
-                  {config.lists.vtype.map((c) => (
+                  {withSelectOptions(config.lists?.vtype || [], editing.vtype).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
               </label>
               <label>
                 Hire date
-                <input type="date" value={editing.hire || ''} onChange={(e) => setEditing({ ...editing, hire: e.target.value })} />
+                <input
+                  type="date"
+                  value={dateInputValue(editing.hire)}
+                  onChange={(e) => setEditing({ ...editing, hire: e.target.value })}
+                />
               </label>
               <label>
                 Left date
-                <input type="date" value={editing.leave || ''} onChange={(e) => setEditing({ ...editing, leave: e.target.value })} />
+                <input
+                  type="date"
+                  value={dateInputValue(editing.leave)}
+                  onChange={(e) => setEditing({ ...editing, leave: e.target.value })}
+                />
               </label>
               <label>
                 Leave reason
                 <select value={editing.reason || ''} onChange={(e) => setEditing({ ...editing, reason: e.target.value })}>
                   <option value="">—</option>
-                  {config.lists.reason.map((c) => (
+                  {withSelectOptions(config.lists?.reason || [], editing.reason).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -433,7 +465,7 @@ export function EmployeesView({
               <label>
                 Currency
                 <select value={editing.cur || 'AED'} onChange={(e) => setEditing({ ...editing, cur: e.target.value })}>
-                  {config.lists.cur.map((c) => (
+                  {withSelectOptions(config.lists?.cur || ['AED'], editing.cur || 'AED').map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -452,7 +484,7 @@ export function EmployeesView({
                 Method
                 <select value={editing.method || ''} onChange={(e) => setEditing({ ...editing, method: e.target.value })}>
                   <option value="">—</option>
-                  {config.lists.method.map((c) => (
+                  {withSelectOptions(config.lists?.method || [], editing.method).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -461,7 +493,7 @@ export function EmployeesView({
                 Exchange / bank
                 <select value={editing.exch || ''} onChange={(e) => setEditing({ ...editing, exch: e.target.value })}>
                   <option value="">—</option>
-                  {config.lists.exch.map((c) => (
+                  {withSelectOptions(config.lists?.exch || [], editing.exch).map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -491,7 +523,7 @@ export function EmployeesView({
                   {label}
                   <input
                     type="date"
-                    value={(editing[k] as string) || ''}
+                    value={dateInputValue(editing[k])}
                     onChange={(e) => setEditing({ ...editing, [k]: e.target.value })}
                   />
                 </label>
@@ -527,7 +559,7 @@ export function EmployeesView({
                 <label key={k}>
                   {label} URL
                   <input value={(editing[k] as string) || ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
-                  {editing[k]?.startsWith('https://') && (
+                  {typeof editing[k] === 'string' && editing[k].startsWith('https://') && (
                     <a href={editing[k]} target="_blank" rel="noreferrer">
                       Open
                     </a>

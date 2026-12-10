@@ -103,12 +103,13 @@ function Shell() {
   if (loading) {
     return (
       <div className="center-screen">
-        <div className="stack" style={{ textAlign: 'center', gap: '1rem', position: 'relative', zIndex: 1 }}>
+        <div className="gate-card gate-card--slim stack" style={{ textAlign: 'center' }}>
           <div className="connecting-pulse" aria-hidden>
             A
           </div>
-          <h1 className="display">Staff & Visa Desk</h1>
-          <p className="muted">{error || 'Connecting…'}</p>
+          <p className="page-kicker page-kicker--on-light">Almahy Legal</p>
+          <h1 className="display gate-title">Staff & Visa Desk</h1>
+          <p className="lead">{error || 'Connecting…'}</p>
           <button type="button" className="btn primary" onClick={() => window.location.reload()}>
             Retry
           </button>
@@ -141,55 +142,46 @@ function Shell() {
               A
             </div>
             <div>
-              <p className="page-kicker">Almahy Legal Services</p>
-              <h1>Staff & Visa Desk</h1>
+              <p className="page-kicker page-kicker--on-light">Almahy Legal Services</p>
+              <h1 className="gate-title">Staff & Visa Desk</h1>
             </div>
           </div>
+          <div className="gate-rule" aria-hidden />
           <p className="lead">
-            Internal HR desk for Almahy — sign in with Google, or with email & password if you were invited.
+            Sign in with Google, or use the email &amp; password from your Almahy invite.
           </p>
           {error && (
             <div className="error-box" role="alert">
               {error}
             </div>
           )}
-          <button type="button" className="btn primary" onClick={() => void signInGoogle()}>
+          <button type="button" className="btn primary btn-block" onClick={() => void signInGoogle()}>
             Sign in with Google
           </button>
-          <button type="button" className="btn" onClick={() => void signInGoogleRedirect()}>
-            Sign in with Google (redirect)
+          <button type="button" className="btn btn-block" onClick={() => void signInGoogleRedirect()}>
+            Google redirect
           </button>
 
           <div className="auth-divider" aria-hidden>
-            <span>or email & password</span>
+            <span>email & password</span>
           </div>
 
-          <div className="row" style={{ gap: '0.35rem' }}>
+          <div className="auth-toggle" role="tablist" aria-label="Auth mode">
             <button
               type="button"
-              className={`btn ghost ${authMode === 'signin' ? 'primary' : ''}`}
+              role="tab"
+              aria-selected={authMode === 'signin'}
+              className={authMode === 'signin' ? 'active' : ''}
               onClick={() => setAuthMode('signin')}
-              style={
-                authMode === 'signin'
-                  ? undefined
-                  : { border: '1px solid var(--line)', color: 'var(--ink-muted)' }
-              }
             >
               Sign in
             </button>
             <button
               type="button"
-              className="btn ghost"
+              role="tab"
+              aria-selected={authMode === 'register'}
+              className={authMode === 'register' ? 'active' : ''}
               onClick={() => setAuthMode('register')}
-              style={
-                authMode === 'register'
-                  ? {
-                      background: 'linear-gradient(165deg, #c9a353, #9a7635)',
-                      color: '#fff',
-                      border: 'transparent',
-                    }
-                  : { border: '1px solid var(--line)', color: 'var(--ink-muted)' }
-              }
             >
               Create account
             </button>
@@ -239,7 +231,7 @@ function Shell() {
                 disabled={emailBusy}
               />
             </label>
-            <button type="submit" className="btn primary" disabled={emailBusy}>
+            <button type="submit" className="btn primary btn-block" disabled={emailBusy}>
               {emailBusy
                 ? 'Please wait…'
                 : authMode === 'register'
@@ -248,9 +240,8 @@ function Shell() {
             </button>
           </form>
 
-          <p className="muted" style={{ fontSize: '0.78rem', margin: 0 }}>
-            Invited staff: use the same email from your invite. Enable Email/Password in Firebase → Authentication
-            → Sign-in method.
+          <p className="gate-footnote">
+            Use the same email as your invite. Owner manages access in Staff access.
           </p>
         </div>
       </div>
@@ -495,10 +486,16 @@ function NoAccessScreen({
   return (
     <div className="center-screen">
       <div className="gate-card stack">
-        <div className="brand-mark" aria-hidden>
-          A
+        <div className="brand-lockup">
+          <div className="brand-mark" aria-hidden>
+            A
+          </div>
+          <div>
+            <p className="page-kicker page-kicker--on-light">Almahy Legal</p>
+            <h1 className="gate-title">Access pending</h1>
+          </div>
         </div>
-        <h1>You can&apos;t use this desk yet</h1>
+        <div className="gate-rule" aria-hidden />
         <p className="lead">
           Signed in as <strong>{email}</strong>. {msg}
         </p>
