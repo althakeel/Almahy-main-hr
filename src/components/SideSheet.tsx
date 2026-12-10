@@ -19,11 +19,15 @@ export function SideSheet({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
+    const prevOverflow = document.body.style.overflow;
+    const prevPadding = document.body.style.paddingRight;
+    const sb = window.innerWidth - document.documentElement.clientWidth;
     document.body.style.overflow = 'hidden';
+    if (sb > 0) document.body.style.paddingRight = `${sb}px`;
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevOverflow;
+      document.body.style.paddingRight = prevPadding;
     };
   }, [open, onClose]);
 
@@ -33,6 +37,7 @@ export function SideSheet({
       <aside
         className="sheet"
         onClick={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
         aria-label={title}
         role="dialog"
         aria-modal="true"
@@ -43,7 +48,9 @@ export function SideSheet({
             Close
           </button>
         </header>
-        <div className="sheet-body">{children}</div>
+        <div className="sheet-body" tabIndex={0}>
+          {children}
+        </div>
         {footer ? <footer className="sheet-foot">{footer}</footer> : null}
       </aside>
     </div>
