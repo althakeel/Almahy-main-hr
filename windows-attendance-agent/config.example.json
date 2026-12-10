@@ -1,9 +1,11 @@
 {
-  "apiKey": "YOUR_FIREBASE_WEB_API_KEY",
+  "apiKey": "AIzaSyDRBo7bLNf0tY8p8OcOwpAwAmKuAUgHUL8",
   "projectId": "almahy-hr-systems",
-  "email": "staff@example.com",
-  "password": "set-on-first-run-or-here",
+  "authDomain": "almahy-hr-systems.firebaseapp.com",
+  "email": "staff@company.com",
+  "password": "their-desk-password",
   "appUrl": "https://almahy-main-hr.vercel.app",
   "autoCheckInOnStart": true,
-  "timezone": "Asia/Dubai"
+  "timezone": "Asia/Dubai",
+  "sheetNote": "Staff register lives in Google Sheet + Firebase. Owner runs Copy sheet → Firebase in the web desk. This EXE only needs Firebase login; punches show as Computer in HR."
 }

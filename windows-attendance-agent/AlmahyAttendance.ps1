@@ -247,6 +247,51 @@ function Show-Balloon($Icon, [string]$Title, [string]$Text) {
   $Icon.ShowBalloonTip(5000)
 }
 
+function Get-PortalSum($Cfg, $Session) {
+  $path = "projects/$($Cfg.projectId)/databases/(default)/documents/portal/$($Session.localId)"
+  $url = "https://firestore.googleapis.com/v1/$path"
+  try {
+    $doc = Invoke-RestMethod -Method Get -Uri $url -Headers @{ Authorization = "Bearer $($Session.idToken)" }
+    $f = $doc.fields
+    if (-not $f) { return $null }
+    return @{
+      Name  = if ($f.name) { $f.name.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.name) { $f.sum.mapValue.fields.name.stringValue } else { $null }
+      Code  = if ($f.code) { $f.code.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.code) { $f.sum.mapValue.fields.code.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.emp) { $f.sum.mapValue.fields.emp.stringValue } else { $null }
+      Title = if ($f.title) { $f.title.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.title) { $f.sum.mapValue.fields.title.stringValue } else { $null }
+    }
+  } catch {
+    return $null
+  }
+}
+
+function Get-UserRole($Cfg, $Session) {
+  $path = "projects/$($Cfg.projectId)/databases/(default)/documents/users/$($Session.localId)"
+  $url = "https://firestore.googleapis.com/v1/$path"
+  try {
+    $doc = Invoke-RestMethod -Method Get -Uri $url -Headers @{ Authorization = "Bearer $($Session.idToken)" }
+    if ($doc.fields.role) { return $doc.fields.role.stringValue }
+  } catch { }
+  return 'none'
+}
+
+function Test-FirebaseLink($Cfg, $Session) {
+  $role = Get-UserRole $Cfg $Session
+  $sum = Get-PortalSum $Cfg $Session
+  $t = Get-TodayParts
+  $doc = Get-AttDoc $Cfg $Session $t.Ym
+  $punch = Get-DayPunch $doc $t.Dd
+  $staff = if ($sum -and $sum.Code) { "$($sum.Code) · $($sum.Name)" } else { 'Not linked yet (Owner: Copy sheet → Firebase, then link login)' }
+  return @{
+    Ok     = $true
+    Email  = $Session.email
+    Role   = $role
+    Staff  = $staff
+    Punch  = $punch
+    Project = $Cfg.projectId
+    Message = "Firebase OK · $staff · role=$role · today In=$(if($punch.In){$punch.In}else{'—'}) Out=$(if($punch.Out){$punch.Out}else{'—'})"
+  }
+}
+
 function Update-TrayText($Icon, $Cfg, $Session) {
   try {
     $Session = Refresh-Session $Cfg $Session
@@ -254,9 +299,12 @@ function Update-TrayText($Icon, $Cfg, $Session) {
     $t = Get-TodayParts
     $doc = Get-AttDoc $Cfg $Session $t.Ym
     $punch = Get-DayPunch $doc $t.Dd
+    $sum = Get-PortalSum $Cfg $Session
     $inn = if ($punch.In) { $punch.In } else { '—' }
     $out = if ($punch.Out) { $punch.Out } else { '—' }
-    $Icon.Text = "Almahy · In $inn · Out $out"
+    $who = if ($sum -and $sum.Code) { $sum.Code } else { 'Almahy' }
+    $Icon.Text = "$who · In $inn · Out $out"
+    $script:StaffLabel = if ($sum -and $sum.Name) { "$($sum.Code) $($sum.Name)" } else { $Session.email }
     return $punch
   } catch {
     $Icon.Text = 'Almahy Attendance · offline'
@@ -296,13 +344,18 @@ $notify.Icon = [Drawing.Icon]::FromHandle($iconHandle)
 $notify.Visible = $true
 $notify.Text = 'Almahy Attendance'
 
+$script:StaffLabel = $Session.email
+
 $menu = New-Object Windows.Forms.ContextMenuStrip
+$miStaff = $menu.Items.Add('Staff: …')
+$miStaff.Enabled = $false
 $miStatus = $menu.Items.Add('Today: …')
 $miStatus.Enabled = $false
 [void]$menu.Items.Add('-')
 $miIn = $menu.Items.Add('Check in now')
 $miOut = $menu.Items.Add('Check out now')
 $miRefresh = $menu.Items.Add('Refresh status')
+$miTest = $menu.Items.Add('Test Firebase + sheet link…')
 [void]$menu.Items.Add('-')
 $miOpen = $menu.Items.Add('Open Staff Desk')
 $miConfig = $menu.Items.Add('Edit config…')
@@ -315,6 +368,7 @@ function Refresh-Ui {
   $inn = if ($punch -and $punch.In) { $punch.In } else { '—' }
   $out = if ($punch -and $punch.Out) { $punch.Out } else { '—' }
   $src = if ($punch) { $punch.Source } else { '—' }
+  $miStaff.Text = "Staff: $script:StaffLabel"
   $miStatus.Text = "Today In $inn · Out $out ($src)"
   $miIn.Enabled = -not ($punch -and $punch.In)
   $miOut.Enabled = ($punch -and $punch.In -and -not $punch.Out)
@@ -343,6 +397,21 @@ $miOut.Add_Click({
 })
 
 $miRefresh.Add_Click({ Refresh-Ui })
+$miTest.Add_Click({
+  try {
+    $script:Session = Refresh-Session $Cfg $script:Session
+    $info = Test-FirebaseLink $Cfg $script:Session
+    [Windows.Forms.MessageBox]::Show(
+      "$($info.Message)`n`nProject: $($info.Project)`nEmail: $($info.Email)`n`nSheet register must be copied into Firebase by Owner (Settings → Copy sheet → Firebase). This EXE reads/writes Firebase only.",
+      'Firebase + sheet link',
+      'OK',
+      'Information'
+    ) | Out-Null
+    Refresh-Ui
+  } catch {
+    [Windows.Forms.MessageBox]::Show("$_", 'Connection failed', 'OK', 'Error') | Out-Null
+  }
+})
 $miOpen.Add_Click({
   $url = if ($Cfg.appUrl) { $Cfg.appUrl } else { 'https://almahy-main-hr.vercel.app' }
   Start-Process $url
@@ -351,6 +420,14 @@ $miConfig.Add_Click({ Start-Process notepad.exe $ConfigPath })
 $miExit.Add_Click({ $notify.Visible = $false; [Windows.Forms.Application]::Exit() })
 
 Refresh-Ui
+
+# Confirm Firebase on launch
+try {
+  $info = Test-FirebaseLink $Cfg $Session
+  Show-Balloon $notify 'Almahy · Firebase connected' $info.Message
+} catch {
+  Show-Balloon $notify 'Firebase not connected' "$_"
+}
 
 # Auto check-in on start (once per day)
 $auto = $true

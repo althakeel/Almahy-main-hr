@@ -50,11 +50,13 @@ New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 
 $files = @(
   'AlmahyAttendance.ps1',
+  'AlmahyAttendance.exe',
   'Start-Hidden.vbs',
   'config.example.json',
   'Install.ps1',
   'Uninstall.ps1',
-  'README.md'
+  'README.md',
+  'Build-Exe.ps1'
 )
 foreach ($f in $files) {
   $src = Join-Path $Source $f
@@ -66,13 +68,28 @@ if (-not (Test-Path $cfgDest)) {
   Copy-Item (Join-Path $Dest 'config.example.json') $cfgDest -Force
 }
 
+$exe = Join-Path $Dest 'AlmahyAttendance.exe'
 $vbs = Join-Path $Dest 'Start-Hidden.vbs'
-$cmd = "wscript.exe `"$vbs`""
+if (Test-Path $exe) {
+  $launchExe = $exe
+  $launchArgs = ''
+  $cmd = "`"$exe`""
+  Write-Host 'Using AlmahyAttendance.exe for startup.'
+} else {
+  $launchExe = 'wscript.exe'
+  $launchArgs = "`"$vbs`""
+  $cmd = "wscript.exe `"$vbs`""
+  Write-Host 'EXE not found — using Start-Hidden.vbs. Run Build-Exe.ps1 to create AlmahyAttendance.exe.'
+}
 
 if ($ScheduledTask -and $IsAdmin) {
   $taskName = 'AlmahyAttendance'
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-  $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$vbs`""
+  if ($launchArgs) {
+    $action = New-ScheduledTaskAction -Execute $launchExe -Argument $launchArgs
+  } else {
+    $action = New-ScheduledTaskAction -Execute $launchExe
+  }
   $trigger = New-ScheduledTaskTrigger -AtLogOn
   $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
   Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
@@ -96,7 +113,8 @@ if ($edit -ne 'n' -and $edit -ne 'N') {
 
 $runNow = Read-Host 'Start attendance agent now? (Y/n)'
 if ($runNow -ne 'n' -and $runNow -ne 'N') {
-  Start-Process wscript.exe -ArgumentList "`"$vbs`""
+  if (Test-Path $exe) { Start-Process $exe }
+  else { Start-Process wscript.exe -ArgumentList "`"$vbs`"" }
 }
 
 Write-Host 'Done.'
