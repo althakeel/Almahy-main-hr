@@ -203,32 +203,85 @@ export async function POST(req: Request) {
       email,
       password: password || undefined,
     });
-    const html = `<div style="font-family:Montserrat,Segoe UI,Arial,sans-serif;line-height:1.5;color:#160a0a">
-      <h2 style="font-family:Georgia,serif;color:#b38d42;margin:0 0 12px">Almahy Staff & Visa Desk</h2>
-      <p>You are invited to the desk.</p>
-      <p><strong>Invited by:</strong> ${escapeHtml(body.invitedBy || 'Almahy HR')}<br/>
-      <strong>Access:</strong> ${body.role === 'hr' ? 'HR (Editor)' : 'Employee'}
-      ${body.empName ? `<br/><strong>Linked employee:</strong> ${escapeHtml(body.empName)}` : ''}</p>
-      <p><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#b38d42;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Open Staff & Visa Desk</a></p>
-      <p style="color:#6b5e55;font-size:14px">
-        Sign in with <strong>Google</strong> using <strong>${escapeHtml(email)}</strong>,
-        or with <strong>email &amp; password</strong> on the login page.
-      </p>
-      ${
-        password
-          ? `<p style="background:#f7f2ea;border:1px solid #e2d6c4;padding:12px 14px;border-radius:8px;font-size:14px">
-              <strong>Email:</strong> ${escapeHtml(email)}<br/>
-              <strong>Password:</strong> ${escapeHtml(password)}
-            </p>`
-          : `<p style="color:#6b5e55;font-size:13px">If you do not have a password yet, choose <strong>Create account</strong> and use this same email.</p>`
-      }
-      <p style="color:#6b5e55;font-size:13px">${
-        body.role === 'employee'
-          ? 'Employees only see their own portal — not other staff data.'
-          : 'HR can manage the register; Settings, quotas and permanent delete stay Owner-only.'
-      }</p>
-      <p style="color:#9a7635;font-size:12px;margin-top:18px">Almahy Legal Services</p>
-    </div>`;
+    const roleLabel = body.role === 'hr' ? 'HR (Editor)' : 'Employee';
+    const roleHint =
+      body.role === 'employee'
+        ? 'You will only see your own portal — leave, balance, and check-in/out.'
+        : 'You can manage the register, leave and attendance. Settings stay Owner-only.';
+    const credBlock = password
+      ? `<tr><td style="padding:0 36px 24px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f2ea;border:1px solid #e2d6c4;border-radius:10px">
+            <tr><td style="padding:16px 18px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:14px;color:#160a0a;line-height:1.6">
+              <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#9a7635;font-weight:700;margin-bottom:8px">Your login</div>
+              <strong>Email</strong> &nbsp; ${escapeHtml(email)}<br/>
+              <strong>Password</strong> &nbsp; ${escapeHtml(password)}
+            </td></tr>
+          </table>
+        </td></tr>`
+      : `<tr><td style="padding:0 36px 20px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:13px;color:#6b5e55;line-height:1.55">
+          No password set yet — on the login page choose <strong>Create account</strong> with <strong>${escapeHtml(email)}</strong>.
+        </td></tr>`;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"/><meta name="viewport" content="width=device-width"/><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:0;background:#efe6d8">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efe6d8;padding:28px 12px">
+    <tr><td align="center">
+      <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fffcf7;border-radius:16px;overflow:hidden;border:1px solid #e2d6c4;box-shadow:0 18px 40px rgba(22,10,10,0.08)">
+        <tr><td style="background:linear-gradient(165deg,#1a0e0c 0%,#160a0a 100%);padding:28px 36px 24px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr>
+              <td width="44" valign="middle">
+                <div style="width:40px;height:40px;border-radius:10px;background:linear-gradient(145deg,#e8d5a8,#b38d42,#9a7635);color:#160a0a;font-family:Georgia,serif;font-size:20px;font-weight:700;text-align:center;line-height:40px">A</div>
+              </td>
+              <td valign="middle" style="padding-left:12px">
+                <div style="font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:10px;letter-spacing:0.18em;text-transform:uppercase;color:#e8d5a8;font-weight:600">Almahy Legal Services</div>
+                <div style="font-family:Georgia,Times New Roman,serif;font-size:22px;color:#f1eff0;margin-top:2px">Staff &amp; Visa Desk</div>
+              </td>
+            </tr>
+          </table>
+        </td></tr>
+        <tr><td style="height:3px;background:linear-gradient(90deg,#e8d5a8,#b38d42,#9a7635);font-size:0;line-height:0">&nbsp;</td></tr>
+        <tr><td style="padding:32px 36px 8px;font-family:Georgia,Times New Roman,serif;font-size:26px;line-height:1.25;color:#160a0a">
+          You&rsquo;re invited
+        </td></tr>
+        <tr><td style="padding:0 36px 20px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:15px;color:#6b5e55;line-height:1.55">
+          Join the Almahy internal HR desk for staff register, visas, leave and attendance.
+        </td></tr>
+        <tr><td style="padding:0 36px 24px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf6f0;border-radius:12px;border:1px solid #e2d6c4">
+            <tr><td style="padding:16px 18px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:14px;color:#160a0a;line-height:1.7">
+              <span style="color:#9a7635;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Invited by</span><br/>
+              ${escapeHtml(body.invitedBy || 'Almahy HR')}<br/><br/>
+              <span style="color:#9a7635;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Access</span><br/>
+              ${escapeHtml(roleLabel)}
+              ${body.empName ? `<br/><br/><span style="color:#9a7635;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Linked staff</span><br/>${escapeHtml(body.empName)}` : ''}
+            </td></tr>
+          </table>
+        </td></tr>
+        <tr><td align="center" style="padding:4px 36px 28px">
+          <a href="${escapeHtml(appUrl)}" style="display:inline-block;background:linear-gradient(165deg,#c9a353,#b38d42,#9a7635);color:#ffffff;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;text-decoration:none;padding:14px 28px;border-radius:8px">Open Staff &amp; Visa Desk</a>
+        </td></tr>
+        <tr><td style="padding:0 36px 12px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:14px;color:#160a0a;line-height:1.55">
+          Sign in with <strong>Google</strong> using <strong>${escapeHtml(email)}</strong>, or with <strong>email &amp; password</strong> on the login page.
+        </td></tr>
+        ${credBlock}
+        <tr><td style="padding:0 36px 28px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:13px;color:#6b5e55;line-height:1.55">
+          ${escapeHtml(roleHint)}
+        </td></tr>
+        <tr><td style="background:#f7f2ea;border-top:1px solid #e2d6c4;padding:18px 36px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:11px;letter-spacing:0.06em;color:#9a7635;text-align:center">
+          ALMAHY LEGAL SERVICES · DUBAI
+        </td></tr>
+      </table>
+      <div style="font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:11px;color:#9a8f84;margin-top:16px;text-align:center">
+        If the button does not work, open:<br/>
+        <a href="${escapeHtml(appUrl)}" style="color:#9a7635">${escapeHtml(appUrl)}</a>
+      </div>
+    </td></tr>
+  </table>
+</body>
+</html>`;
 
     const from =
       process.env.INVITE_FROM_EMAIL ||
