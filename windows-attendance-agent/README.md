@@ -1,30 +1,32 @@
-# Almahy Windows Attendance Agent (EXE + Firebase + Sheet)
+# Almahy Windows Attendance Agent
 
-Lightweight Windows tray app / **EXE** for staff PCs. Auto check-in on login; punches go to **Firebase** and show as **Computer** in the Almahy Staff & Visa Desk.
+Lightweight **hidden** PC agent for staff. Runs in the background, auto check-in / check-out — employees do not need to open anything.
 
-## How Firebase + Google Sheet connect
+## What it does
 
-| Data | Where it lives | How this agent uses it |
-|------|----------------|------------------------|
-| Staff register (names, visas, emails) | Google Sheet **and** Firebase `employees` | Owner must **Copy sheet → Firebase** in the web desk once (and after sheet updates) |
-| Staff login / role | Firebase Auth + `users` | Staff email/password (or Google) in `config.json` |
-| Daily attendance | Firebase `portal/{uid}/att/{yyyy-MM}` | EXE writes **`pc.in` / `pc.out`** (Computer) |
+| Action | When |
+|--------|------|
+| **Auto check-in** | When Windows starts / user logs in |
+| **Auto check-out** | At `autoCheckOutAt` (default 18:15 Dubai) and on logoff / shutdown / Exit |
+| **Hidden** | No popups in employee mode; tiny tray icon (or fully hidden) |
+| **Firebase** | Writes **Computer** punches (`pc.in` / `pc.out`) for HR Attendance |
 
-The EXE does **not** talk to Google Sheets directly. Sheet → Firebase sync is done in the web app; the EXE only needs Firebase.
+Staff never need the web desk for daily attendance on this PC.
 
-## Build the EXE
+## Employee PC setup (IT)
+
+1. Build EXE (once on your machine):
 
 ```powershell
 cd windows-attendance-agent
 powershell -ExecutionPolicy Bypass -File .\Build-Exe.ps1
 ```
 
-Creates `AlmahyAttendance.exe` in this folder. Put `config.json` beside it.
+2. Copy to the staff PC:
+   - `AlmahyAttendance.exe`
+   - `config.json` (from example)
 
-## Staff PC setup
-
-1. Copy folder (or just `AlmahyAttendance.exe` + `config.json`) to the PC  
-2. Edit `config.json`:
+3. Edit `config.json` for that person:
 
 ```json
 {
@@ -32,14 +34,23 @@ Creates `AlmahyAttendance.exe` in this folder. Put `config.json` beside it.
   "projectId": "almahy-hr-systems",
   "email": "staff@company.com",
   "password": "their-desk-password",
-  "appUrl": "https://almahy-main-hr.vercel.app",
-  "autoCheckInOnStart": true
+  "mode": "employee",
+  "silent": true,
+  "hideTray": false,
+  "autoCheckInOnStart": true,
+  "autoCheckOutOnExit": true,
+  "autoCheckOutAt": "18:15"
 }
 ```
 
-3. Double-click **`AlmahyAttendance.exe`**  
-   Tray → **Test Firebase + sheet link…** to confirm connection  
-4. Optional admin install (startup for all users):
+| Setting | Meaning |
+|---------|---------|
+| `mode` | `employee` = silent/hidden · `admin` = full tray menu for IT |
+| `silent` | No balloons / popups |
+| `hideTray` | `true` = completely hidden (no tray icon) |
+| `autoCheckOutAt` | Dubai time for end-of-day check-out |
+
+4. Install so it starts at login (admin recommended):
 
 ```text
 Install-Admin.bat
@@ -51,15 +62,18 @@ or:
 powershell -ExecutionPolicy Bypass -File .\Install.ps1 -AllUsers -ScheduledTask
 ```
 
+5. Log is written quietly to:  
+   `%LOCALAPPDATA%\AlmahyAttendance\agent.log`
+
 ## Owner checklist (web desk)
 
-1. Publish `firestore.rules`  
-2. Settings → **Copy sheet → Firebase** (full staff register)  
-3. Invite staff / set email+password  
-4. Link employee record to their login if needed  
+1. Publish Firestore rules  
+2. Settings → **Copy sheet → Firebase**  
+3. Invite each staff (email + password)  
+4. Link their login to the employee record  
 
-Then the EXE can check in and HR sees Computer punches on Attendance.
+Then the EXE can punch; HR sees **Computer** on Attendance.
 
-## Without EXE
+## IT testing
 
-`Start-Hidden.vbs` runs the same PowerShell agent if you have not built the EXE yet.
+Set `"mode": "admin"` and `"silent": false` temporarily for full tray menu (manual in/out, Test Firebase, Edit config).

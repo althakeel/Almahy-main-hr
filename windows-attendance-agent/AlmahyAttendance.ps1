@@ -1,9 +1,12 @@
 ﻿#Requires -Version 5.1
 <#
-  Almahy Staff Attendance — lightweight Windows tray agent
-  - Auto check-in when the PC starts / agent opens
-  - Tray icon shows today's in/out (Computer punch → Firebase)
-  - Optional admin install registers Startup for all users
+  Almahy Staff Attendance — lightweight hidden Windows agent
+  Employee mode (default):
+    - No windows / no balloons
+    - Tiny tray icon (or fully hidden)
+    - Auto check-in at login
+    - Auto check-out at office end time + on PC logoff/shutdown
+  Admin mode: full tray menu for IT testing
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -15,8 +18,16 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ConfigPath = Join-Path $ScriptDir 'config.json'
 $TokenPath = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\session.json'
 $StatePath = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\state.json'
+$LogPath = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\agent.log'
 
 New-Item -ItemType Directory -Force -Path (Split-Path $TokenPath) | Out-Null
+
+function Write-Log([string]$Msg) {
+  try {
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $Msg"
+    Add-Content -Path $LogPath -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+  } catch { }
+}
 
 function Get-DubaiNow {
   try {
@@ -57,8 +68,10 @@ function Unprotect-String([string]$B64) {
 function Read-Config {
   if (-not (Test-Path $ConfigPath)) {
     Copy-Item (Join-Path $ScriptDir 'config.example.json') $ConfigPath -Force
+    Write-Log 'Created config.json — set staff email/password'
+    # Only show UI when IT is setting up (not employee silent mode yet)
     [Windows.Forms.MessageBox]::Show(
-      "Created config.json — enter your Almahy staff email & password, then restart the agent.",
+      "Created config.json — IT: enter staff email & password, then restart.",
       'Almahy Attendance',
       'OK',
       'Information'
@@ -68,12 +81,18 @@ function Read-Config {
   }
   $cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
   if (-not $cfg.apiKey -or $cfg.apiKey -like 'YOUR_*') {
-    throw 'Set apiKey in config.json (Firebase web API key from the HR desk .env).'
+    throw 'Set apiKey in config.json'
   }
-  if (-not $cfg.email -or -not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here') {
-    throw 'Set email and password in config.json (same as Staff & Visa Desk login).'
+  if (-not $cfg.email -or -not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password') {
+    throw 'Set email and password in config.json'
   }
   if (-not $cfg.projectId) { $cfg | Add-Member projectId 'almahy-hr-systems' -Force }
+  if (-not $cfg.PSObject.Properties['mode']) { $cfg | Add-Member mode 'employee' -Force }
+  if (-not $cfg.PSObject.Properties['autoCheckInOnStart']) { $cfg | Add-Member autoCheckInOnStart $true -Force }
+  if (-not $cfg.PSObject.Properties['autoCheckOutOnExit']) { $cfg | Add-Member autoCheckOutOnExit $true -Force }
+  if (-not $cfg.PSObject.Properties['autoCheckOutAt']) { $cfg | Add-Member autoCheckOutAt '18:15' -Force }
+  if (-not $cfg.PSObject.Properties['hideTray']) { $cfg | Add-Member hideTray $false -Force }
+  if (-not $cfg.PSObject.Properties['silent']) { $cfg | Add-Member silent $true -Force }
   return $cfg
 }
 
@@ -119,7 +138,7 @@ function Invoke-FirebaseSignIn($Cfg) {
 
 function Refresh-Session($Cfg, $Session) {
   if ($Session -and $Session.expiresAt -gt (Get-Date).AddMinutes(2)) { return $Session }
-  if (-not $Session.refreshToken) { return Invoke-FirebaseSignIn $Cfg }
+  if (-not $Session -or -not $Session.refreshToken) { return Invoke-FirebaseSignIn $Cfg }
   $url = "https://securetoken.googleapis.com/v1/token?key=$($Cfg.apiKey)"
   $body = "grant_type=refresh_token&refresh_token=$([uri]::EscapeDataString($Session.refreshToken))"
   try {
@@ -176,14 +195,13 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
   $punch = Get-DayPunch $doc $t.Dd
 
   if ($Kind -eq 'in' -and $punch.In) {
-    return @{ Ok = $true; Message = "Already checked in at $($punch.In)"; Punch = $punch }
+    return @{ Ok = $true; Message = "Already checked in at $($punch.In)"; Punch = $punch; Skipped = $true }
   }
   if ($Kind -eq 'out') {
-    if (-not $punch.In) { return @{ Ok = $false; Message = 'Check in first'; Punch = $punch } }
-    if ($punch.Out) { return @{ Ok = $true; Message = "Already checked out at $($punch.Out)"; Punch = $punch } }
+    if (-not $punch.In) { return @{ Ok = $false; Message = 'No check-in today'; Punch = $punch; Skipped = $true } }
+    if ($punch.Out) { return @{ Ok = $true; Message = "Already checked out at $($punch.Out)"; Punch = $punch; Skipped = $true } }
   }
 
-  # Build merge patch for days.{dd}.pc.{in|out}
   $fields = @{
     days = @{
       mapValue = @{
@@ -218,18 +236,13 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
       host  = @{ stringValue = $env:COMPUTERNAME }
       user  = @{ stringValue = $env:USERNAME }
     }
-    # keep existing in if known
     if ($punch.In) {
       $fields.days.mapValue.fields."$($t.Dd)".mapValue.fields.pc.mapValue.fields.in = @{ stringValue = $punch.In }
     }
   }
 
   $path = "projects/$($Cfg.projectId)/databases/(default)/documents/portal/$($Session.localId)/att/$($t.Ym)"
-  $mask = if ($Kind -eq 'in') {
-    "days.$($t.Dd).pc"
-  } else {
-    "days.$($t.Dd).pc"
-  }
+  $mask = "days.$($t.Dd).pc"
   $url = "https://firestore.googleapis.com/v1/${path}?updateMask.fieldPaths=$([uri]::EscapeDataString($mask))"
   $body = @{ fields = $fields } | ConvertTo-Json -Depth 12
   Invoke-RestMethod -Method Patch -Uri $url -Headers @{ Authorization = "Bearer $($Session.idToken)" } -ContentType 'application/json' -Body $body | Out-Null
@@ -237,14 +250,17 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
   $doc2 = Get-AttDoc $Cfg $Session $t.Ym
   $punch2 = Get-DayPunch $doc2 $t.Dd
   $msg = if ($Kind -eq 'in') { "Checked in at $($punch2.In)" } else { "Checked out at $($punch2.Out)" }
-  return @{ Ok = $true; Message = $msg; Punch = $punch2 }
+  Write-Log $msg
+  return @{ Ok = $true; Message = $msg; Punch = $punch2; Skipped = $false }
 }
 
 function Show-Balloon($Icon, [string]$Title, [string]$Text) {
+  if ($script:Silent) { Write-Log "$Title — $Text"; return }
+  if (-not $Icon -or -not $Icon.Visible) { Write-Log "$Title — $Text"; return }
   $Icon.BalloonTipTitle = $Title
   $Icon.BalloonTipText = $Text
   $Icon.BalloonTipIcon = [Windows.Forms.ToolTipIcon]::Info
-  $Icon.ShowBalloonTip(5000)
+  $Icon.ShowBalloonTip(4000)
 }
 
 function Get-PortalSum($Cfg, $Session) {
@@ -280,15 +296,15 @@ function Test-FirebaseLink($Cfg, $Session) {
   $t = Get-TodayParts
   $doc = Get-AttDoc $Cfg $Session $t.Ym
   $punch = Get-DayPunch $doc $t.Dd
-  $staff = if ($sum -and $sum.Code) { "$($sum.Code) · $($sum.Name)" } else { 'Not linked yet (Owner: Copy sheet → Firebase, then link login)' }
+  $staff = if ($sum -and $sum.Code) { "$($sum.Code) · $($sum.Name)" } else { 'Not linked yet' }
   return @{
-    Ok     = $true
-    Email  = $Session.email
-    Role   = $role
-    Staff  = $staff
-    Punch  = $punch
+    Ok      = $true
+    Email   = $Session.email
+    Role    = $role
+    Staff   = $staff
+    Punch   = $punch
     Project = $Cfg.projectId
-    Message = "Firebase OK · $staff · role=$role · today In=$(if($punch.In){$punch.In}else{'—'}) Out=$(if($punch.Out){$punch.Out}else{'—'})"
+    Message = "Firebase OK · $staff · role=$role · In=$(if($punch.In){$punch.In}else{'—'}) Out=$(if($punch.Out){$punch.Out}else{'—'})"
   }
 }
 
@@ -303,37 +319,83 @@ function Update-TrayText($Icon, $Cfg, $Session) {
     $inn = if ($punch.In) { $punch.In } else { '—' }
     $out = if ($punch.Out) { $punch.Out } else { '—' }
     $who = if ($sum -and $sum.Code) { $sum.Code } else { 'Almahy' }
-    $Icon.Text = "$who · In $inn · Out $out"
+    if ($Icon -and $Icon.Visible) { $Icon.Text = "$who · In $inn · Out $out" }
     $script:StaffLabel = if ($sum -and $sum.Name) { "$($sum.Code) $($sum.Name)" } else { $Session.email }
     return $punch
   } catch {
-    $Icon.Text = 'Almahy Attendance · offline'
+    if ($Icon -and $Icon.Visible) { $Icon.Text = 'Almahy · offline' }
+    Write-Log "Status refresh failed: $_"
     return $null
   }
+}
+
+function Invoke-AutoCheckOut {
+  try {
+    $script:Session = Refresh-Session $script:Cfg $script:Session
+    $r = Set-PcPunch $script:Cfg $script:Session 'out'
+    Write-Log "Auto check-out: $($r.Message)"
+    return $r
+  } catch {
+    Write-Log "Auto check-out failed: $_"
+    return $null
+  }
+}
+
+function Test-PastCheckOutTime([string]$At) {
+  if ([string]::IsNullOrWhiteSpace($At)) { return $false }
+  $now = Get-DubaiNow
+  try {
+    $parts = $At.Split(':')
+    $target = Get-Date -Year $now.Year -Month $now.Month -Day $now.Day -Hour ([int]$parts[0]) -Minute ([int]$parts[1]) -Second 0
+    return $now -ge $target
+  } catch {
+    return $false
+  }
+}
+
+function Read-State {
+  if (-not (Test-Path $StatePath)) { return @{} }
+  try { return Get-Content $StatePath -Raw | ConvertFrom-Json } catch { return @{} }
+}
+
+function Write-State($Obj) {
+  ($Obj | ConvertTo-Json) | Set-Content $StatePath -Encoding UTF8
 }
 
 # ---- main ----
 try {
   $Cfg = Read-Config
 } catch {
+  Write-Log "Config error: $_"
   [Windows.Forms.MessageBox]::Show("$_", 'Almahy Attendance', 'OK', 'Error') | Out-Null
   exit 1
 }
 
+$script:Cfg = $Cfg
+$script:Silent = [bool]$Cfg.silent
+$IsEmployee = ($Cfg.mode -ne 'admin')
+if ($IsEmployee) { $script:Silent = $true }
+
+Write-Log "Agent start · mode=$($Cfg.mode) · email=$($Cfg.email) · host=$env:COMPUTERNAME"
+
 $Session = Load-Session
 try {
   $Session = Refresh-Session $Cfg $Session
+  $script:Session = $Session
 } catch {
-  [Windows.Forms.MessageBox]::Show(
-    "Sign-in failed for $($Cfg.email). Check email/password in config.json.`n`n$_",
-    'Almahy Attendance',
-    'OK',
-    'Error'
-  ) | Out-Null
+  Write-Log "Sign-in failed: $_"
+  if (-not $IsEmployee) {
+    [Windows.Forms.MessageBox]::Show(
+      "Sign-in failed for $($Cfg.email). Check config.json.`n`n$_",
+      'Almahy Attendance',
+      'OK',
+      'Error'
+    ) | Out-Null
+  }
   exit 1
 }
 
-# Simple gold square icon
+# Tiny gold icon (barely noticeable in tray)
 $bmp = New-Object Drawing.Bitmap 16, 16
 $g = [Drawing.Graphics]::FromImage($bmp)
 $g.Clear([Drawing.Color]::FromArgb(179, 141, 66))
@@ -341,113 +403,183 @@ $g.Dispose()
 $iconHandle = $bmp.GetHicon()
 $notify = New-Object Windows.Forms.NotifyIcon
 $notify.Icon = [Drawing.Icon]::FromHandle($iconHandle)
-$notify.Visible = $true
-$notify.Text = 'Almahy Attendance'
+$notify.Text = 'Almahy'
+$hideTray = [bool]$Cfg.hideTray
+$notify.Visible = -not $hideTray
 
 $script:StaffLabel = $Session.email
-
 $menu = New-Object Windows.Forms.ContextMenuStrip
-$miStaff = $menu.Items.Add('Staff: …')
-$miStaff.Enabled = $false
-$miStatus = $menu.Items.Add('Today: …')
-$miStatus.Enabled = $false
-[void]$menu.Items.Add('-')
-$miIn = $menu.Items.Add('Check in now')
-$miOut = $menu.Items.Add('Check out now')
-$miRefresh = $menu.Items.Add('Refresh status')
-$miTest = $menu.Items.Add('Test Firebase + sheet link…')
-[void]$menu.Items.Add('-')
-$miOpen = $menu.Items.Add('Open Staff Desk')
-$miConfig = $menu.Items.Add('Edit config…')
-[void]$menu.Items.Add('-')
-$miExit = $menu.Items.Add('Exit')
-$notify.ContextMenuStrip = $menu
 
-function Refresh-Ui {
-  $punch = Update-TrayText $notify $Cfg $Session
-  $inn = if ($punch -and $punch.In) { $punch.In } else { '—' }
-  $out = if ($punch -and $punch.Out) { $punch.Out } else { '—' }
-  $src = if ($punch) { $punch.Source } else { '—' }
-  $miStaff.Text = "Staff: $script:StaffLabel"
-  $miStatus.Text = "Today In $inn · Out $out ($src)"
-  $miIn.Enabled = -not ($punch -and $punch.In)
-  $miOut.Enabled = ($punch -and $punch.In -and -not $punch.Out)
+if ($IsEmployee) {
+  # Minimal menu — employees should not need to touch this
+  $miStatus = $menu.Items.Add('Today: …')
+  $miStatus.Enabled = $false
+  [void]$menu.Items.Add('-')
+  $miExit = $menu.Items.Add('Exit')
+  $notify.ContextMenuStrip = $menu
+
+  function Refresh-Ui {
+    $punch = Update-TrayText $notify $Cfg $Session
+    $inn = if ($punch -and $punch.In) { $punch.In } else { '—' }
+    $out = if ($punch -and $punch.Out) { $punch.Out } else { '—' }
+    $miStatus.Text = "Today In $inn · Out $out"
+  }
+
+  $miExit.Add_Click({
+    if ([bool]$Cfg.autoCheckOutOnExit) { Invoke-AutoCheckOut | Out-Null }
+    $notify.Visible = $false
+    [Windows.Forms.Application]::Exit()
+  })
+} else {
+  $miStaff = $menu.Items.Add('Staff: …')
+  $miStaff.Enabled = $false
+  $miStatus = $menu.Items.Add('Today: …')
+  $miStatus.Enabled = $false
+  [void]$menu.Items.Add('-')
+  $miIn = $menu.Items.Add('Check in now')
+  $miOut = $menu.Items.Add('Check out now')
+  $miRefresh = $menu.Items.Add('Refresh status')
+  $miTest = $menu.Items.Add('Test Firebase…')
+  [void]$menu.Items.Add('-')
+  $miOpen = $menu.Items.Add('Open Staff Desk')
+  $miConfig = $menu.Items.Add('Edit config…')
+  [void]$menu.Items.Add('-')
+  $miExit = $menu.Items.Add('Exit')
+  $notify.ContextMenuStrip = $menu
+
+  function Refresh-Ui {
+    $punch = Update-TrayText $notify $Cfg $Session
+    $inn = if ($punch -and $punch.In) { $punch.In } else { '—' }
+    $out = if ($punch -and $punch.Out) { $punch.Out } else { '—' }
+    $src = if ($punch) { $punch.Source } else { '—' }
+    $miStaff.Text = "Staff: $script:StaffLabel"
+    $miStatus.Text = "Today In $inn · Out $out ($src)"
+    $miIn.Enabled = -not ($punch -and $punch.In)
+    $miOut.Enabled = ($punch -and $punch.In -and -not $punch.Out)
+  }
+
+  $miIn.Add_Click({
+    try {
+      $script:Session = Refresh-Session $Cfg $script:Session
+      $r = Set-PcPunch $Cfg $script:Session 'in'
+      Show-Balloon $notify 'Almahy Attendance' $r.Message
+      Refresh-Ui
+    } catch { Show-Balloon $notify 'Check-in failed' "$_" }
+  })
+  $miOut.Add_Click({
+    try {
+      $script:Session = Refresh-Session $Cfg $script:Session
+      $r = Set-PcPunch $Cfg $script:Session 'out'
+      Show-Balloon $notify 'Almahy Attendance' $r.Message
+      Refresh-Ui
+    } catch { Show-Balloon $notify 'Check-out failed' "$_" }
+  })
+  $miRefresh.Add_Click({ Refresh-Ui })
+  $miTest.Add_Click({
+    try {
+      $script:Session = Refresh-Session $Cfg $script:Session
+      $info = Test-FirebaseLink $Cfg $script:Session
+      [Windows.Forms.MessageBox]::Show($info.Message, 'Firebase', 'OK', 'Information') | Out-Null
+      Refresh-Ui
+    } catch {
+      [Windows.Forms.MessageBox]::Show("$_", 'Connection failed', 'OK', 'Error') | Out-Null
+    }
+  })
+  $miOpen.Add_Click({
+    $url = if ($Cfg.appUrl) { $Cfg.appUrl } else { 'https://almahy-main-hr.vercel.app' }
+    Start-Process $url
+  })
+  $miConfig.Add_Click({ Start-Process notepad.exe $ConfigPath })
+  $miExit.Add_Click({
+    if ([bool]$Cfg.autoCheckOutOnExit) { Invoke-AutoCheckOut | Out-Null }
+    $notify.Visible = $false
+    [Windows.Forms.Application]::Exit()
+  })
 }
-
-$miIn.Add_Click({
-  try {
-    $script:Session = Refresh-Session $Cfg $script:Session
-    $r = Set-PcPunch $Cfg $script:Session 'in'
-    Show-Balloon $notify 'Almahy Attendance' $r.Message
-    Refresh-Ui
-  } catch {
-    Show-Balloon $notify 'Check-in failed' "$_"
-  }
-})
-
-$miOut.Add_Click({
-  try {
-    $script:Session = Refresh-Session $Cfg $script:Session
-    $r = Set-PcPunch $Cfg $script:Session 'out'
-    Show-Balloon $notify 'Almahy Attendance' $r.Message
-    Refresh-Ui
-  } catch {
-    Show-Balloon $notify 'Check-out failed' "$_"
-  }
-})
-
-$miRefresh.Add_Click({ Refresh-Ui })
-$miTest.Add_Click({
-  try {
-    $script:Session = Refresh-Session $Cfg $script:Session
-    $info = Test-FirebaseLink $Cfg $script:Session
-    [Windows.Forms.MessageBox]::Show(
-      "$($info.Message)`n`nProject: $($info.Project)`nEmail: $($info.Email)`n`nSheet register must be copied into Firebase by Owner (Settings → Copy sheet → Firebase). This EXE reads/writes Firebase only.",
-      'Firebase + sheet link',
-      'OK',
-      'Information'
-    ) | Out-Null
-    Refresh-Ui
-  } catch {
-    [Windows.Forms.MessageBox]::Show("$_", 'Connection failed', 'OK', 'Error') | Out-Null
-  }
-})
-$miOpen.Add_Click({
-  $url = if ($Cfg.appUrl) { $Cfg.appUrl } else { 'https://almahy-main-hr.vercel.app' }
-  Start-Process $url
-})
-$miConfig.Add_Click({ Start-Process notepad.exe $ConfigPath })
-$miExit.Add_Click({ $notify.Visible = $false; [Windows.Forms.Application]::Exit() })
 
 Refresh-Ui
 
-# Confirm Firebase on launch
+# Quiet Firebase confirm
 try {
   $info = Test-FirebaseLink $Cfg $Session
-  Show-Balloon $notify 'Almahy · Firebase connected' $info.Message
+  Write-Log $info.Message
+  if (-not $IsEmployee) { Show-Balloon $notify 'Almahy connected' $info.Message }
 } catch {
-  Show-Balloon $notify 'Firebase not connected' "$_"
+  Write-Log "Firebase not connected: $_"
+  if (-not $IsEmployee) { Show-Balloon $notify 'Firebase not connected' "$_" }
 }
 
-# Auto check-in on start (once per day)
-$auto = $true
-if ($null -ne $Cfg.autoCheckInOnStart) { $auto = [bool]$Cfg.autoCheckInOnStart }
-if ($auto) {
+# Auto check-in once per day at start
+$autoIn = $true
+if ($null -ne $Cfg.autoCheckInOnStart) { $autoIn = [bool]$Cfg.autoCheckInOnStart }
+if ($autoIn) {
   try {
     $r = Set-PcPunch $Cfg $Session 'in'
-    Show-Balloon $notify 'Almahy Attendance' $r.Message
+    Write-Log "Auto check-in: $($r.Message)"
+    if (-not $IsEmployee) { Show-Balloon $notify 'Almahy Attendance' $r.Message }
+    $st = Read-State
+    $st | Add-Member lastAutoIn (Get-TodayParts).Date -Force
+    Write-State $st
     Refresh-Ui
-    @{ lastAutoIn = (Get-TodayParts).Date } | ConvertTo-Json | Set-Content $StatePath -Encoding UTF8
   } catch {
-    Show-Balloon $notify 'Auto check-in failed' "$_"
+    Write-Log "Auto check-in failed: $_"
+    if (-not $IsEmployee) { Show-Balloon $notify 'Auto check-in failed' "$_" }
   }
 }
 
-# Refresh tray every 5 minutes
+# Hidden owner form so logoff/shutdown can fire check-out reliably
+$hidden = New-Object Windows.Forms.Form
+$hidden.Text = 'AlmahyAttendance'
+$hidden.ShowInTaskbar = $false
+$hidden.WindowState = [Windows.Forms.FormWindowState]::Minimized
+$hidden.Opacity = 0
+$hidden.FormBorderStyle = [Windows.Forms.FormBorderStyle]::FixedToolWindow
+$hidden.Size = New-Object Drawing.Size 0, 0
+$hidden.Add_FormClosing({
+  if ([bool]$script:Cfg.autoCheckOutOnExit) {
+    try { Invoke-AutoCheckOut | Out-Null } catch { Write-Log "FormClosing check-out: $_" }
+  }
+  $notify.Visible = $false
+})
+
+try {
+  $onEnding = [Microsoft.Win32.SessionEndingEventHandler] {
+    param($sender, $e)
+    if ([bool]$script:Cfg.autoCheckOutOnExit) {
+      try { Invoke-AutoCheckOut | Out-Null } catch { }
+    }
+  }
+  [Microsoft.Win32.SystemEvents]::add_SessionEnding($onEnding)
+} catch {
+  Write-Log "SessionEnding hook unavailable: $_"
+}
+
+# Timer: refresh + office-hours auto check-out
 $timer = New-Object Windows.Forms.Timer
-$timer.Interval = 300000
-$timer.Add_Tick({ Refresh-Ui })
+$timer.Interval = 60000  # every minute (light)
+$timer.Add_Tick({
+  try {
+    Refresh-Ui
+    if ([bool]$script:Cfg.autoCheckOutOnExit -and $script:Cfg.autoCheckOutAt) {
+      $st = Read-State
+      $today = (Get-TodayParts).Date
+      $already = ($st.lastAutoOut -eq $today)
+      if (-not $already -and (Test-PastCheckOutTime $script:Cfg.autoCheckOutAt)) {
+        $r = Invoke-AutoCheckOut
+        if ($r -and $r.Ok) {
+          $st | Add-Member lastAutoOut $today -Force
+          Write-State $st
+          Refresh-Ui
+        }
+      }
+    }
+  } catch {
+    Write-Log "Timer tick: $_"
+  }
+})
 $timer.Start()
 
-[Windows.Forms.Application]::Run()
+[Windows.Forms.Application]::Run($hidden)
+try { [Microsoft.Win32.SystemEvents]::remove_SessionEnding($onEnding) } catch { }
 $notify.Dispose()
+Write-Log 'Agent stopped'

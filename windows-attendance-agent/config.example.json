@@ -5,7 +5,11 @@
   "email": "staff@company.com",
   "password": "their-desk-password",
   "appUrl": "https://almahy-main-hr.vercel.app",
+  "mode": "employee",
+  "silent": true,
+  "hideTray": false,
   "autoCheckInOnStart": true,
-  "timezone": "Asia/Dubai",
-  "sheetNote": "Staff register lives in Google Sheet + Firebase. Owner runs Copy sheet → Firebase in the web desk. This EXE only needs Firebase login; punches show as Computer in HR."
+  "autoCheckOutOnExit": true,
+  "autoCheckOutAt": "18:15",
+  "timezone": "Asia/Dubai"
 }

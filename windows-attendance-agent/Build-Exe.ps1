@@ -25,7 +25,7 @@ Invoke-ps2exe `
   -description 'Almahy Staff PC attendance — Firebase connected' `
   -company 'Almahy Legal Services' `
   -product 'Almahy Attendance' `
-  -version '1.0.1.0' `
+  -version '1.1.0.0' `
   -requireAdmin:$false
 
 if (-not (Test-Path (Join-Path $here 'config.json'))) {
