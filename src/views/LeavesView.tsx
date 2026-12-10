@@ -156,6 +156,37 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
       })()
     : null;
 
+  const exportPdf = () => {
+    if (!editing) return;
+    const emp = employees.find((e) => e.code === editing.emp);
+    if (!emp) {
+      setErr('Choose an employee before downloading the PDF');
+      return;
+    }
+    setErr(null);
+    const cover = employees.find((e) => e.code === editing.cover);
+    const b =
+      bal ||
+      balanceForLeave(emp, editing, leaves, config.leaveEnt);
+    downloadLeavePdf(
+      {
+        ...editing,
+        days: editing.days || 1,
+        coverName: cover?.name || editing.coverName,
+      },
+      emp,
+      {
+        year: b.year,
+        ent: b.ent,
+        carry: b.carry,
+        takenBefore: b.takenBefore,
+        thisReq: editing.type === 'Annual Leave' ? editing.days : 0,
+        after: b.after,
+      },
+      cover?.name || editing.coverName,
+    );
+  };
+
   return (
     <div className="stack">
       <div>
@@ -213,6 +244,7 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
                       l.reason = s.req.reason;
                       l.dest = s.req.dest;
                       l.contact = s.req.contact;
+                      l.handover = s.req.handover;
                       l.coverName = s.req.cover;
                       l.fromReq = `portal/${s.uid}/req/${s.req.id}`;
                       l.countMode = config.leaveCount;
@@ -308,162 +340,14 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
         </table>
       </div>
 
-      <SideSheet open={!!editing} title={editing?.ref || 'Leave'} onClose={() => setEditing(null)}>
-        {editing && (
-          <div className="stack">
-            {err && (
-              <div className="error-box" role="alert">
-                {err}
-              </div>
-            )}
-            {warn && <p className="warn">{warn}</p>}
-            <div className="form-grid">
-              <label>
-                Employee
-                <select
-                  value={editing.emp}
-                  onChange={(e) => {
-                    const emp = employees.find((x) => x.code === e.target.value);
-                    setEditing(recalc({ ...editing, emp: e.target.value, empName: emp?.name || '' }));
-                  }}
-                >
-                  <option value="">—</option>
-                  {employees.filter((e) => !e.archived).map((e) => (
-                    <option key={e.code} value={e.code}>
-                      {e.code} · {e.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Type
-                <select
-                  value={editing.type}
-                  onChange={(e) => setEditing({ ...editing, type: e.target.value })}
-                >
-                  {LEAVE_TYPES.map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                First day
-                <input
-                  type="date"
-                  value={editing.start}
-                  onChange={(e) => setEditing(recalc({ ...editing, start: e.target.value }))}
-                />
-              </label>
-              <label>
-                Last day
-                <input
-                  type="date"
-                  value={editing.end}
-                  onChange={(e) => setEditing(recalc({ ...editing, end: e.target.value }))}
-                />
-              </label>
-              <label>
-                Counting mode
-                <select
-                  value={editing.countMode}
-                  onChange={(e) => setEditing(recalc({ ...editing, countMode: e.target.value }))}
-                >
-                  {[
-                    'Calendar days',
-                    'Working days (Mon–Fri)',
-                    'Working days (Sun–Thu)',
-                    'Working days (Sat–Thu)',
-                  ].map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Cover
-                <select
-                  value={editing.cover || ''}
-                  onChange={(e) => setEditing({ ...editing, cover: e.target.value })}
-                >
-                  <option value="">—</option>
-                  {employees.filter((e) => !e.archived && e.code !== editing.emp).map((e) => (
-                    <option key={e.code} value={e.code}>
-                      {e.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Status
-                <select
-                  value={editing.status}
-                  onChange={(e) => setEditing({ ...editing, status: e.target.value as LeaveStatus })}
-                >
-                  {['Requested', 'Approved', 'Rejected', 'Cancelled'].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Actual return
-                <input
-                  type="date"
-                  value={editing.returned || ''}
-                  onChange={(e) => setEditing({ ...editing, returned: e.target.value })}
-                />
-              </label>
-            </div>
-            <label>
-              Reason
-              <textarea value={editing.reason || ''} onChange={(e) => setEditing({ ...editing, reason: e.target.value })} />
-            </label>
-            <div className="form-grid">
-              <label>
-                Destination
-                <input value={editing.dest || ''} onChange={(e) => setEditing({ ...editing, dest: e.target.value })} />
-              </label>
-              <label>
-                Contact
-                <input value={editing.contact || ''} onChange={(e) => setEditing({ ...editing, contact: e.target.value })} />
-              </label>
-            </div>
-            <label>
-              Handover
-              <textarea value={editing.handover || ''} onChange={(e) => setEditing({ ...editing, handover: e.target.value })} />
-            </label>
-
-            <div className="grid-cards">
-              <div className="stat-card">
-                <div className="muted">Days</div>
-                <div className="n">{editing.days}</div>
-              </div>
-              {bal && (
-                <>
-                  <div className="stat-card">
-                    <div className="muted">Entitlement</div>
-                    <div className="n">{bal.ent + bal.carry}</div>
-                  </div>
-                  <div className="stat-card">
-                    <div className="muted">Taken before</div>
-                    <div className="n">{bal.takenBefore}</div>
-                  </div>
-                  <div className="stat-card">
-                    <div className="muted">Balance after</div>
-                    <div className={`n ${bal.after < 0 ? 'warn' : ''}`}>{bal.after}</div>
-                  </div>
-                </>
-              )}
-            </div>
-            {bal && bal.after < 0 && editing.type === 'Annual Leave' && (
-              <p className="warn">
-                This exceeds the balance by {Math.abs(bal.after)} days — consider splitting part as Unpaid Leave
-              </p>
-            )}
-            <p className="muted">
-              Back at work{' '}
-              {returnToWorkDate(editing.end, (editing.countMode as typeof config.leaveCount) || config.leaveCount)}
-            </p>
-
-            <div className="row">
+      <SideSheet
+        open={!!editing}
+        title={editing?.ref || 'Leave request'}
+        onClose={() => setEditing(null)}
+        wide
+        footer={
+          editing ? (
+            <div className="row leave-form-actions">
               <button type="button" className="btn primary" onClick={() => void persist()}>
                 Save
               </button>
@@ -473,28 +357,8 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
               <button type="button" className="btn danger" onClick={() => void persist('Rejected')}>
                 Reject
               </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  const emp = employees.find((e) => e.code === editing.emp);
-                  if (!emp || !bal) return;
-                  downloadLeavePdf(
-                    editing,
-                    emp,
-                    {
-                      year: bal.year,
-                      ent: bal.ent,
-                      carry: bal.carry,
-                      takenBefore: bal.takenBefore,
-                      thisReq: editing.days,
-                      after: bal.after,
-                    },
-                    editing.coverName,
-                  );
-                }}
-              >
-                Leave request form (PDF)
+              <button type="button" className="btn primary" onClick={exportPdf}>
+                Download PDF
               </button>
               {isOwner && (
                 <button type="button" className="btn danger" onClick={() => setConfirmDel(true)}>
@@ -502,6 +366,338 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
                 </button>
               )}
             </div>
+          ) : null
+        }
+      >
+        {editing && (
+          <div className="stack leave-form-wrap">
+            {err && (
+              <div className="error-box" role="alert">
+                {err}
+              </div>
+            )}
+            {warn && <p className="warn">{warn}</p>}
+
+            {(() => {
+              const emp = employees.find((e) => e.code === editing.emp);
+              const cover = employees.find((e) => e.code === editing.cover);
+              const mode = (editing.countMode as typeof config.leaveCount) || config.leaveCount;
+              const ret = returnToWorkDate(editing.end, mode);
+              return (
+                <div className="leave-doc">
+                  <div className="leave-doc-accent" />
+                  <header className="leave-doc-head">
+                    <div>
+                      <div className="leave-doc-company">
+                        {(emp?.work || emp?.spons || 'Group of Companies').toUpperCase()}
+                      </div>
+                      <div className="leave-doc-sub">Human Resources Department</div>
+                      <h2 className="leave-doc-title">LEAVE REQUEST FORM</h2>
+                    </div>
+                    <div className="leave-doc-meta">
+                      <div>
+                        <span>Ref</span> {editing.ref}
+                      </div>
+                      <div>
+                        <span>Date</span> {editing.createdAt?.slice(0, 10) || editing.start}
+                      </div>
+                      <label className="leave-doc-status">
+                        Status
+                        <select
+                          value={editing.status}
+                          onChange={(e) =>
+                            setEditing({ ...editing, status: e.target.value as LeaveStatus })
+                          }
+                        >
+                          {['Requested', 'Approved', 'Rejected', 'Cancelled'].map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </header>
+
+                  <section className="leave-sec">
+                    <h3>1. Employee information</h3>
+                    <label>
+                      Employee
+                      <select
+                        value={editing.emp}
+                        onChange={(e) => {
+                          const next = employees.find((x) => x.code === e.target.value);
+                          setEditing(
+                            recalc({
+                              ...editing,
+                              emp: e.target.value,
+                              empName: next?.name || '',
+                              contact: editing.contact || next?.mob_p || next?.mob_c || '',
+                            }),
+                          );
+                        }}
+                      >
+                        <option value="">Choose staff…</option>
+                        {employees
+                          .filter((e) => !e.archived)
+                          .map((e) => (
+                            <option key={e.code} value={e.code}>
+                              {e.code} · {e.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    {emp && (
+                      <div className="leave-fields">
+                        <div>
+                          <span>Employee name</span>
+                          <strong>{emp.name}</strong>
+                        </div>
+                        <div>
+                          <span>Employee code</span>
+                          <strong>{emp.code}</strong>
+                        </div>
+                        <div>
+                          <span>Job title</span>
+                          <strong>{emp.title || '—'}</strong>
+                        </div>
+                        <div>
+                          <span>Company</span>
+                          <strong>{emp.work || emp.spons || '—'}</strong>
+                        </div>
+                        <div>
+                          <span>Nationality</span>
+                          <strong>{emp.nat || '—'}</strong>
+                        </div>
+                        <div>
+                          <span>Date of joining</span>
+                          <strong>{emp.hire || '—'}</strong>
+                        </div>
+                        <div>
+                          <span>Mobile</span>
+                          <strong>{emp.mob_p || emp.mob_c || '—'}</strong>
+                        </div>
+                        <div>
+                          <span>Email</span>
+                          <strong>{emp.mail_c || emp.mail_p || '—'}</strong>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="leave-sec">
+                    <h3>2. Leave details</h3>
+                    <div className="leave-types">
+                      <span className="leave-types-label">Type of leave</span>
+                      <div className="leave-type-grid">
+                        {LEAVE_TYPES.map((t) => {
+                          const short = t.replace(/ Leave$/, '');
+                          const on = editing.type === t;
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              className={`leave-type ${on ? 'on' : ''}`}
+                              onClick={() => setEditing({ ...editing, type: t })}
+                            >
+                              <span className="leave-check">{on ? '☑' : '☐'}</span>
+                              {short}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="form-grid">
+                      <label>
+                        First day of leave
+                        <input
+                          type="date"
+                          value={editing.start}
+                          onChange={(e) => setEditing(recalc({ ...editing, start: e.target.value }))}
+                        />
+                      </label>
+                      <label>
+                        Last day of leave
+                        <input
+                          type="date"
+                          value={editing.end}
+                          onChange={(e) => setEditing(recalc({ ...editing, end: e.target.value }))}
+                        />
+                      </label>
+                      <label>
+                        Counting mode
+                        <select
+                          value={editing.countMode}
+                          onChange={(e) =>
+                            setEditing(recalc({ ...editing, countMode: e.target.value }))
+                          }
+                        >
+                          {[
+                            'Calendar days',
+                            'Working days (Mon–Fri)',
+                            'Working days (Sun–Thu)',
+                            'Working days (Sat–Thu)',
+                          ].map((m) => (
+                            <option key={m}>{m}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Total days
+                        <input value={editing.days} readOnly />
+                      </label>
+                      <label>
+                        Return to work on
+                        <input value={ret} readOnly />
+                      </label>
+                      <label>
+                        Actual return
+                        <input
+                          type="date"
+                          value={editing.returned || ''}
+                          onChange={(e) => setEditing({ ...editing, returned: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                    <label>
+                      Reason for leave
+                      <textarea
+                        value={editing.reason || ''}
+                        onChange={(e) => setEditing({ ...editing, reason: e.target.value })}
+                      />
+                    </label>
+                    <div className="form-grid">
+                      <label>
+                        Destination / address during leave
+                        <input
+                          value={editing.dest || ''}
+                          onChange={(e) => setEditing({ ...editing, dest: e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Contact number during leave
+                        <input
+                          value={editing.contact || ''}
+                          onChange={(e) => setEditing({ ...editing, contact: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </section>
+
+                  <section className="leave-sec">
+                    <h3>3. Annual leave balance ({bal?.year || editing.start.slice(0, 4)})</h3>
+                    {bal ? (
+                      <div className="leave-balance">
+                        <div>
+                          <span>Annual entitlement</span>
+                          <strong>{bal.ent}</strong>
+                        </div>
+                        <div>
+                          <span>Carried over</span>
+                          <strong>{bal.carry}</strong>
+                        </div>
+                        <div>
+                          <span>Taken before this request</span>
+                          <strong>{bal.takenBefore}</strong>
+                        </div>
+                        <div>
+                          <span>This request</span>
+                          <strong>{editing.type === 'Annual Leave' ? editing.days : 0}</strong>
+                        </div>
+                        <div>
+                          <span>Balance after this leave</span>
+                          <strong className={bal.after < 0 ? 'warn' : ''}>{bal.after}</strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="muted">Choose an employee to see balance.</p>
+                    )}
+                    {bal && bal.after < 0 && editing.type === 'Annual Leave' && (
+                      <p className="warn">
+                        This exceeds the balance by {Math.abs(bal.after)} days — consider splitting
+                        part as Unpaid Leave
+                      </p>
+                    )}
+                  </section>
+
+                  <section className="leave-sec">
+                    <h3>4. Work handover</h3>
+                    <div className="form-grid">
+                      <label>
+                        Covering employee
+                        <select
+                          value={editing.cover || ''}
+                          onChange={(e) => {
+                            const c = employees.find((x) => x.code === e.target.value);
+                            setEditing({
+                              ...editing,
+                              cover: e.target.value,
+                              coverName: c?.name,
+                            });
+                          }}
+                        >
+                          <option value="">—</option>
+                          {employees
+                            .filter((e) => !e.archived && e.code !== editing.emp)
+                            .map((e) => (
+                              <option key={e.code} value={e.code}>
+                                {e.code} · {e.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Code
+                        <input value={editing.cover || cover?.code || ''} readOnly />
+                      </label>
+                    </div>
+                    <label>
+                      Handover notes (pending tasks, files, contacts)
+                      <textarea
+                        value={editing.handover || ''}
+                        onChange={(e) => setEditing({ ...editing, handover: e.target.value })}
+                      />
+                    </label>
+                  </section>
+
+                  <section className="leave-sec">
+                    <h3>5. Employee declaration</h3>
+                    <p className="leave-decl">
+                      I request the leave described above and confirm that the information given is
+                      correct. I have handed over my duties to the covering employee named above and
+                      will resume work on <strong>{ret}</strong>. Any extension must be approved in
+                      writing before the leave ends; I understand that failing to resume work on the
+                      return date without approval may be treated as unauthorised absence under
+                      company policy and the UAE Labour Law.
+                    </p>
+                    <div className="leave-sign-row">
+                      <span>Employee signature: ________________________</span>
+                      <span>Date: ______________</span>
+                    </div>
+                  </section>
+
+                  <section className="leave-sec">
+                    <h3>6. Approvals</h3>
+                    <div className="leave-approvals">
+                      {['Direct manager', 'Human Resources', 'General manager'].map((role) => (
+                        <div key={role} className="leave-approval-box">
+                          <strong>{role}</strong>
+                          <div className="leave-approval-checks">
+                            <span>☐ Approved</span>
+                            <span>☐ Rejected</span>
+                          </div>
+                          <div className="muted">Name ________</div>
+                          <div className="muted">Signature ____ · Date ____</div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <p className="leave-doc-foot">
+                    {editing.ref} · Fill details above, then Download PDF for signing. Valid only when
+                    signed by the employee and approved by all parties.
+                  </p>
+                </div>
+              );
+            })()}
           </div>
         )}
       </SideSheet>

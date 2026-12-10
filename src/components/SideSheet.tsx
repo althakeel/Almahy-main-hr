@@ -6,12 +6,14 @@ export function SideSheet({
   onClose,
   children,
   footer,
+  wide,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  wide?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -35,7 +37,7 @@ export function SideSheet({
   return (
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <aside
-        className="sheet"
+        className={`sheet${wide ? ' sheet-wide' : ''}`}
         onClick={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
         aria-label={title}

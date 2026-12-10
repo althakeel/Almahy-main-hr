@@ -193,6 +193,10 @@ export interface PortalSum {
   code?: string;
   title?: string;
   company?: string;
+  nat?: string;
+  hire?: string;
+  mobile?: string;
+  email?: string;
   countingMode?: string;
   balance?: {
     year: number;
@@ -221,6 +225,7 @@ export interface StaffRequest {
   dest?: string;
   contact?: string;
   reason?: string;
+  handover?: string;
   status: StaffReqStatus;
   leaveRef?: string;
   hrNote?: string;

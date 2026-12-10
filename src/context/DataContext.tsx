@@ -259,7 +259,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             .filter((l) => l.emp === emp.code && l.start?.startsWith(String(year)))
             .sort((a, b) => (a.start < b.start ? 1 : -1))
             .slice(0, 8);
-          const fp = `${emp.name}|${emp.title}|${emp.work}|${bal.left}|${bal.taken}|${bal.pend}|${recent.map((l) => l.ref).join(',')}`;
+          const fp = `${emp.name}|${emp.title}|${emp.work}|${emp.nat}|${emp.hire}|${emp.mob_p}|${emp.mob_c}|${emp.mail_c}|${emp.mail_p}|${bal.left}|${bal.taken}|${bal.pend}|${recent.map((l) => l.ref).join(',')}`;
           if (prev[emp.uid] === fp) continue;
           const uid = emp.uid;
           jobs.push(async () => {
@@ -269,6 +269,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
               code: emp.code,
               title: emp.title,
               company: emp.work,
+              nat: emp.nat,
+              hire: emp.hire,
+              mobile: emp.mob_p || emp.mob_c,
+              email: emp.mail_c || emp.mail_p,
               countingMode: config.leaveCount,
               balance: bal,
               leaves: recent,
