@@ -382,7 +382,7 @@ function AppBody({
           </nav>
         )}
       </header>
-      <main className={`main ${tab === 'alerts' ? 'main--wide' : ''}`}>
+      <main className={`main ${tab === 'alerts' || tab === 'overview' ? 'main--wide' : ''}`}>
         {data.sheetSyncNote && canEditHr && (
           <div
             className={/fail|error|No access|not enabled|not found|missing/i.test(data.sheetSyncNote) ? 'error-box' : 'status-banner'}

@@ -4,7 +4,7 @@ import { TRACKED_STATUSES } from '../types';
 import { visaStatus } from '../lib/visa';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
 
-const SERIES = ['#8f2f26', '#c44538', '#b8873a', '#4a8a7d', '#d4a45a', '#6fafa0', '#e65747', '#a67c52'];
+const SERIES = ['#e65747', '#90dcca', '#f5c46b', '#7c5c9c', '#4fb5a3', '#ff8a7a', '#5b8def', '#e0a83f'];
 
 export function OverviewView() {
   const { employees, config } = useData();
@@ -17,11 +17,11 @@ export function OverviewView() {
   const byStatus: ChartSlice[] = useMemo(() => {
     const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
     const colors: Record<string, string> = {
-      Active: '#4a8a7d',
-      'Remote Contract': '#6fafa0',
-      'Visa Only (not working)': '#d4a45a',
-      'Visa Cancelled': '#c44538',
-      Left: '#c9c2bc',
+      Active: '#90dcca',
+      'Remote Contract': '#4fb5a3',
+      'Visa Only (not working)': '#f5c46b',
+      'Visa Cancelled': '#e65747',
+      Left: '#c5bbb4',
     };
     const m: Record<string, number> = {};
     for (const e of active) m[e.cat] = (m[e.cat] || 0) + 1;

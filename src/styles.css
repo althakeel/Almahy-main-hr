@@ -1645,10 +1645,21 @@ code {
 
 
 
-/* —— Board dashboard (mockup layout + coral/gold/mint) —— */
+/* —— Board dashboard (colorful coral / gold / mint) —— */
 .main--wide {
   width: min(1560px, 100%);
   padding-inline: clamp(0.9rem, 2vw, 1.5rem);
+}
+
+.main--wide.main {
+  background:
+    radial-gradient(ellipse 70% 45% at 8% -5%, rgba(230, 87, 71, 0.18), transparent 55%),
+    radial-gradient(ellipse 55% 40% at 95% 0%, rgba(245, 196, 107, 0.28), transparent 50%),
+    radial-gradient(ellipse 50% 40% at 70% 100%, rgba(144, 220, 202, 0.28), transparent 55%),
+    linear-gradient(165deg, #fff9f6 0%, #f4fbf9 48%, #fff6ea 100%);
+  border-radius: 24px;
+  padding-block: 1.1rem;
+  color: #1c1614;
 }
 
 .board {
@@ -1669,11 +1680,12 @@ code {
   border-radius: 22px;
   padding: 1.5rem 1.6rem 1.35rem;
   color: #fff;
-  background: linear-gradient(135deg, #2a1412 0%, #6b2e28 48%, #a83f35 100%);
-  box-shadow: var(--shadow-lg);
+  background: linear-gradient(135deg, #e65747 0%, #f08a3c 48%, #f5c46b 100%);
+  box-shadow: 0 18px 40px rgba(230, 87, 71, 0.28);
   min-height: 168px;
   display: flex;
   align-items: flex-end;
+  border: none;
 }
 
 .board-hero-wave {
@@ -1707,8 +1719,8 @@ code {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.12);
-  color: #e8c48a;
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff8e8;
   margin-bottom: 0.35rem;
 }
 
@@ -1741,7 +1753,7 @@ code {
   border: none;
   text-align: left;
   font: inherit;
-  box-shadow: var(--shadow);
+  box-shadow: 0 8px 24px rgba(28, 22, 20, 0.08);
   cursor: default;
 }
 
@@ -1755,7 +1767,7 @@ button.board-mini {
   border-radius: 14px;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.75);
   flex-shrink: 0;
 }
 
@@ -1783,28 +1795,28 @@ button.board-mini {
 }
 
 .board-mini--coral {
-  background: #f3e4e1;
-  color: #6b2e28;
+  background: linear-gradient(145deg, #ffe3de, #ffd0c8);
+  color: #c44538;
 }
-.board-mini--coral .board-mini-icon { color: #8f2f26; }
+.board-mini--coral .board-mini-icon { color: #e65747; }
 
 .board-mini--mint {
-  background: #e4efec;
-  color: #355e56;
+  background: linear-gradient(145deg, #dff7f1, #c5efe6);
+  color: #2f8f7d;
 }
-.board-mini--mint .board-mini-icon { color: #4a8a7d; }
+.board-mini--mint .board-mini-icon { color: #4fb5a3; }
 
 .board-mini--gold {
-  background: #f3ead8;
-  color: #6e5424;
+  background: linear-gradient(145deg, #fff1d0, #ffe3a8);
+  color: #9a7020;
 }
-.board-mini--gold .board-mini-icon { color: #b8873a; }
+.board-mini--gold .board-mini-icon { color: #e0a83f; }
 
 .board-mini--soft {
-  background: #ebe4e8;
-  color: #4a3a42;
+  background: linear-gradient(145deg, #ebe4ff, #ddd2f8);
+  color: #5a4570;
 }
-.board-mini--soft .board-mini-icon { color: #7a5560; }
+.board-mini--soft .board-mini-icon { color: #7c5c9c; }
 
 .board-row {
   display: grid;
@@ -1817,11 +1829,12 @@ button.board-mini {
 
 .board-card {
   background: #fff;
-  border: 1px solid var(--line);
+  border: 1px solid #eadfd9;
   border-radius: 20px;
   padding: 1.15rem 1.2rem 1.25rem;
-  box-shadow: var(--shadow);
+  box-shadow: 0 10px 28px rgba(28, 22, 20, 0.08);
   min-width: 0;
+  color: #1c1614;
 }
 
 .board-card--grow {
@@ -1834,7 +1847,7 @@ button.board-mini {
   font-size: 1.02rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--ink);
+  color: #1c1614;
 }
 
 .board-leave-body {
@@ -1862,11 +1875,12 @@ button.board-mini {
   border-radius: 12px;
   background: #f4f0ed;
   font-size: 0.86rem;
+  color: #3a2f2b;
 }
 
-.board-leave-list li.ok { background: #e4efec; color: #355e56; }
-.board-leave-list li.pend { background: #f3ead8; color: #6e5424; }
-.board-leave-list li.bad { background: #f3e4e1; color: #6b2e28; }
+.board-leave-list li.ok { background: #e4efec; color: #2f6f64; }
+.board-leave-list li.pend { background: #fff4d9; color: #8a6a20; }
+.board-leave-list li.bad { background: #fde8e5; color: #8f2f26; }
 
 .board-leave-list strong {
   font-family: var(--font-display);
@@ -1887,6 +1901,7 @@ button.board-mini {
   font-family: var(--font-display);
   font-size: 1.02rem;
   font-weight: 700;
+  color: #1c1614;
 }
 
 .board-chips {
@@ -1896,9 +1911,9 @@ button.board-mini {
 }
 
 .board-chip {
-  border: 1px solid var(--line);
+  border: 1px solid #eadfd9;
   background: #f4f0ed;
-  color: var(--ink-muted);
+  color: #6b625c;
   border-radius: 999px;
   padding: 0.3rem 0.75rem;
   font: inherit;
@@ -1916,12 +1931,12 @@ button.board-mini {
   background: #fff;
   border-radius: 999px;
   padding: 0.05rem 0.4rem;
-  color: var(--ink);
+  color: #1c1614;
 }
 
 .board-chip.on {
-  background: #8f2f26;
-  border-color: #8f2f26;
+  background: #e65747;
+  border-color: #e65747;
   color: #fff;
 }
 
@@ -1932,17 +1947,84 @@ button.board-mini {
 
 .board .table-wrap {
   border-radius: 14px;
-  border: 1px solid #e8ddd8;
+  border: 1px solid #eadfd9;
   overflow: auto;
+  background: #fff;
+  box-shadow: none;
 }
 
 .board table.data th {
   background: #f6eeea;
   color: #6b2e28;
+  border-bottom-color: #eadfd9;
+}
+
+.board table.data th,
+.board table.data td {
+  border-bottom-color: #f0e9e5;
+  color: #1c1614;
+}
+
+.board table.data tr:nth-child(even) td {
+  background: rgba(243, 235, 231, 0.55);
+}
+
+.board table.data tr:hover td,
+.board table.data tr:nth-child(even):hover td {
+  background: rgba(143, 47, 38, 0.06);
+}
+
+.board table.data button.linkish {
+  color: #8f2f26;
+}
+
+.board table.data button.linkish:hover {
+  color: #e65747;
 }
 
 .board table.data {
   min-width: 640px;
+}
+
+.board .muted {
+  color: #7a6e68;
+}
+
+.board .chart-donut-track { stroke: #efe8e4; }
+.board .chart-center-n { fill: #1c1614; }
+.board .chart-center-sub { fill: #7a6e68; }
+.board .chart-legend-label { color: #6b625c; }
+.board .chart-legend strong { color: #1c1614; }
+
+.board .chart-rank-row {
+  background: linear-gradient(180deg, #fbf7f5 0%, #f4ebe7 100%);
+  border-color: #eadfd9;
+}
+
+.board .chart-rank-n {
+  color: #6b5348;
+  background: #efe4de;
+}
+
+.board .chart-rank-label { color: #1c1614; }
+.board .chart-rank-share { color: #e65747; }
+.board .chart-rank-track { background: rgba(144, 220, 202, 0.22); }
+.board .chart-rank-val { color: #c44538; }
+
+.board .chart-rank-n.top {
+  background: linear-gradient(145deg, #e65747, #c44538);
+}
+
+.board .chart-bar-val,
+.board .chart-bar-label,
+.board .chart-hbar-label,
+.board .chart-hbar-val {
+  color: #3a2f2b;
+}
+
+.board .chart-bar-track,
+.board .chart-hbar-track {
+  background: #f3ebe7;
 }
 
 /* Charts */

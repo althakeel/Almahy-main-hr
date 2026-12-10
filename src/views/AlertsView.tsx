@@ -8,18 +8,27 @@ import { TRACKED_STATUSES } from '../types';
 import { todayISO } from '../lib/dates';
 
 const P = {
-  coral: '#c44538',
-  coralDeep: '#8f2f26',
-  coralSoft: '#e65747',
-  gold: '#d4a45a',
-  goldDeep: '#b8873a',
-  mint: '#6fafa0',
-  mintDeep: '#4a8a7d',
-  ink: '#1c1a19',
-  grey: '#c9c2bc',
+  coral: '#e65747',
+  coralDeep: '#c44538',
+  coralSoft: '#ff8a7a',
+  gold: '#f5c46b',
+  goldDeep: '#e0a83f',
+  mint: '#90dcca',
+  mintDeep: '#4fb5a3',
+  ink: '#1c1614',
+  grey: '#c5bbb4',
 };
 
-const SERIES = [P.coralDeep, P.coral, P.coralSoft, P.goldDeep, P.gold, '#a67c52', P.mintDeep, P.mint];
+const SERIES = [
+  '#e65747',
+  '#90dcca',
+  '#f5c46b',
+  '#7c5c9c',
+  '#4fb5a3',
+  '#ff8a7a',
+  '#5b8def',
+  '#e0a83f',
+];
 
 function PeopleIcon() {
   return (
@@ -126,8 +135,8 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
   const statusSlices: ChartSlice[] = useMemo(() => {
     const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
     const colors: Record<string, string> = {
-      Active: P.mintDeep,
-      'Remote Contract': P.mint,
+      Active: P.mint,
+      'Remote Contract': P.mintDeep,
       'Visa Only (not working)': P.gold,
       'Visa Cancelled': P.coral,
       Left: P.grey,
@@ -198,7 +207,7 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
   }, [working]);
 
   const leaveSlices: ChartSlice[] = useMemo(() => {
-    if (!leaves.length) return [{ label: 'None', value: 1, color: '#eee8e4' }];
+    if (!leaves.length) return [{ label: 'None', value: 1, color: '#ece4df' }];
     const m = { Requested: 0, Approved: 0, Rejected: 0, Cancelled: 0 };
     for (const l of leaves) {
       if (l.status in m) m[l.status as keyof typeof m] += 1;
@@ -218,8 +227,8 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
       <div className="board-top">
         <section className="board-hero">
           <svg className="board-hero-wave" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden>
-            <path d="M0 80 C80 40 140 110 220 70 C300 30 360 95 440 55 C500 30 560 70 600 50 L600 120 L0 120 Z" fill="rgba(212,164,90,0.2)" />
-            <path d="M0 95 C100 55 160 115 250 85 C340 55 400 110 490 80 C540 65 580 85 600 75 L600 120 L0 120 Z" fill="rgba(143,47,38,0.28)" />
+            <path d="M0 80 C80 40 140 110 220 70 C300 30 360 95 440 55 C500 30 560 70 600 50 L600 120 L0 120 Z" fill="rgba(255,255,255,0.22)" />
+            <path d="M0 95 C100 55 160 115 250 85 C340 55 400 110 490 80 C540 65 580 85 600 75 L600 120 L0 120 Z" fill="rgba(255,248,232,0.28)" />
           </svg>
           <div className="board-hero-metrics">
             <div className="board-hero-metric">
