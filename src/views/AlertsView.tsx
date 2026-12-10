@@ -3,9 +3,14 @@ import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { buildAlerts, visaStatus } from '../lib/visa';
 import { SheetImportPanel } from '../components/SheetImportPanel';
+import { SideSheet } from '../components/SideSheet';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
+import type { LeaveApproval, Separation } from '../types';
 import { TRACKED_STATUSES } from '../types';
-import { todayISO } from '../lib/dates';
+import { todayISO, nowISO } from '../lib/dates';
+import { applyExitToEmployee, makeSeparationRef } from '../lib/separation';
+import { saveEmployee, saveSeparation } from '../lib/firestore';
+import { downloadSeparationPdf } from '../lib/pdfSeparation';
 
 const P = {
   coral: '#e65747',
@@ -28,6 +33,8 @@ const SERIES = [
   '#ff8a7a',
   '#5b8def',
   '#e0a83f',
+  '#2bbbad',
+  '#ff6b9d',
 ];
 
 function PeopleIcon() {
@@ -96,12 +103,82 @@ function DoorIcon() {
   );
 }
 
+function blankTermination(empCode = '', empName = ''): Separation {
+  return {
+    ref: makeSeparationRef('Termination'),
+    kind: 'Termination',
+    emp: empCode,
+    empName,
+    status: 'Approved',
+    lastDay: todayISO(),
+    createdAt: nowISO(),
+  };
+}
+
 export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) => void }) {
-  const { isOwner } = useAuth();
+  const { user, profile, isOwner } = useAuth();
   const { employees, family, leaves, staffReqs, separations, resignReqs, config } = useData();
   const [filter, setFilter] = useState<'all' | 'overdue' | 'action' | 'urgent' | 'soon'>('all');
+  const [terminate, setTerminate] = useState<Separation | null>(null);
+  const [termErr, setTermErr] = useState<string | null>(null);
+  const [termSaving, setTermSaving] = useState(false);
 
   const today = todayISO();
+  const termEmp = terminate ? employees.find((e) => e.code === terminate.emp) : undefined;
+
+  const openTerminate = () => {
+    if (!isOwner) return;
+    setTerminate(blankTermination());
+    setTermErr(null);
+  };
+
+  const confirmTermination = async () => {
+    if (!terminate || !user || !isOwner) return;
+    if (!terminate.emp || !terminate.lastDay) {
+      setTermErr('Employee and last working day are required');
+      return;
+    }
+    if (!terminate.reason?.trim()) {
+      setTermErr('Termination reason is required');
+      return;
+    }
+    const emp = employees.find((e) => e.code === terminate.emp);
+    if (!emp) {
+      setTermErr('Choose a current employee');
+      return;
+    }
+    setTermSaving(true);
+    setTermErr(null);
+    try {
+      const name = profile?.displayName || profile?.email || user.email || 'Owner';
+      const stamp: LeaveApproval = {
+        decision: 'Approved',
+        name,
+        at: todayISO(),
+        by: user.uid,
+      };
+      const sep: Separation = {
+        ...terminate,
+        empName: emp.name,
+        status: 'Approved',
+        mgrApproval: stamp,
+        hrApproval: stamp,
+        gmApproval: stamp,
+        createdAt: terminate.createdAt || nowISO(),
+        createdBy: user.uid,
+        decidedAt: nowISO(),
+        decidedBy: user.uid,
+      };
+      await saveSeparation(sep, user.uid, null);
+      const updated = applyExitToEmployee(emp, sep);
+      await saveEmployee(updated, user.uid, emp);
+      setTerminate(null);
+    } catch (e) {
+      setTermErr(e instanceof Error ? e.message : 'Could not save termination');
+    } finally {
+      setTermSaving(false);
+    }
+  };
   const active = useMemo(() => employees.filter((e) => !e.archived), [employees]);
   const working = useMemo(
     () => active.filter((e) => e.cat === 'Active' || e.cat === 'Remote Contract'),
@@ -222,14 +299,39 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
 
   return (
     <div className="board">
+      <div className="board-river" aria-hidden>
+        <svg className="board-river-a" viewBox="0 0 2400 240" preserveAspectRatio="none">
+          <path
+            d="M0 140 C120 90 220 180 360 130 C500 80 620 170 760 120 C900 70 1040 150 1200 100 C1320 70 1420 160 1560 120 C1700 80 1820 160 1960 115 C2100 70 2240 145 2400 105 L2400 240 L0 240 Z"
+            fill="rgba(144,220,202,0.22)"
+          />
+          <path
+            d="M0 170 C150 130 280 200 420 160 C560 120 700 190 840 150 C980 110 1100 175 1200 145 C1350 115 1480 190 1620 155 C1760 120 1900 185 2040 155 C2180 125 2300 175 2400 150 L2400 240 L0 240 Z"
+            fill="rgba(245,196,107,0.18)"
+          />
+        </svg>
+        <svg className="board-river-b" viewBox="0 0 2400 240" preserveAspectRatio="none">
+          <path
+            d="M0 160 C180 110 320 190 480 140 C640 90 800 185 960 135 C1080 100 1160 155 1200 140 C1380 100 1520 185 1680 145 C1840 105 2000 180 2160 140 C2280 110 2360 155 2400 145 L2400 240 L0 240 Z"
+            fill="rgba(230,87,71,0.1)"
+          />
+        </svg>
+      </div>
       {isOwner && emptyRegister && <SheetImportPanel compact />}
 
       <div className="board-top">
         <section className="board-hero">
-          <svg className="board-hero-wave" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden>
-            <path d="M0 80 C80 40 140 110 220 70 C300 30 360 95 440 55 C500 30 560 70 600 50 L600 120 L0 120 Z" fill="rgba(255,255,255,0.22)" />
-            <path d="M0 95 C100 55 160 115 250 85 C340 55 400 110 490 80 C540 65 580 85 600 75 L600 120 L0 120 Z" fill="rgba(255,248,232,0.28)" />
-          </svg>
+          <div className="board-hero-wave" aria-hidden>
+            <svg className="board-hero-wave-layer board-hero-wave-layer--a" viewBox="0 0 1200 140" preserveAspectRatio="none">
+              <path d="M0 70 C70 30 130 100 200 60 C280 20 340 95 420 55 C490 25 550 70 600 45 C670 20 730 90 800 55 C880 20 940 90 1020 55 C1090 30 1150 70 1200 50 L1200 140 L0 140 Z" fill="rgba(255,255,255,0.2)" />
+            </svg>
+            <svg className="board-hero-wave-layer board-hero-wave-layer--b" viewBox="0 0 1200 140" preserveAspectRatio="none">
+              <path d="M0 90 C90 50 150 115 230 75 C310 40 380 110 470 80 C530 60 570 90 600 75 C690 45 760 110 850 80 C930 55 1000 105 1080 85 C1140 70 1180 95 1200 85 L1200 140 L0 140 Z" fill="rgba(255,248,232,0.32)" />
+            </svg>
+            <svg className="board-hero-wave-layer board-hero-wave-layer--c" viewBox="0 0 1200 140" preserveAspectRatio="none">
+              <path d="M0 110 C100 85 170 125 260 105 C350 85 420 125 510 108 C555 100 580 112 600 105 C690 85 760 125 850 108 C930 92 1000 122 1080 110 C1140 100 1180 115 1200 110 L1200 140 L0 140 Z" fill="rgba(144,220,202,0.28)" />
+            </svg>
+          </div>
           <div className="board-hero-metrics">
             <div className="board-hero-metric">
               <span className="board-hero-icon">
@@ -290,18 +392,39 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
               <em>Requests</em>
             </div>
           </div>
-          <div className="board-mini board-mini--soft">
-            <span className="board-mini-icon">
-              <DoorIcon />
-            </span>
-            <div>
-              <strong>{resignPending}</strong>
-              <b>Exit queue</b>
-              <em>Resign / terminate</em>
+          {isOwner ? (
+            <button type="button" className="board-mini board-mini--soft" onClick={openTerminate}>
+              <span className="board-mini-icon">
+                <DoorIcon />
+              </span>
+              <div>
+                <strong>{resignPending}</strong>
+                <b>Terminate</b>
+                <em>Owner exit form</em>
+              </div>
+            </button>
+          ) : (
+            <div className="board-mini board-mini--soft">
+              <span className="board-mini-icon">
+                <DoorIcon />
+              </span>
+              <div>
+                <strong>{resignPending}</strong>
+                <b>Exit queue</b>
+                <em>Resign / terminate</em>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
+
+      {isOwner && (
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn danger" onClick={openTerminate}>
+            Terminate staff
+          </button>
+        </div>
+      )}
 
       <div className="board-row board-row--2">
         <section className="board-card board-card--grow">
@@ -447,6 +570,183 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
           </table>
         </div>
       </section>
+
+      {isOwner && (
+        <SideSheet
+          open={!!terminate}
+          wide
+          title="Terminate employment"
+          subtitle="Owner-only · marks staff as Left"
+          onClose={() => setTerminate(null)}
+          footer={
+            terminate && (
+              <div className="row" style={{ justifyContent: 'space-between', width: '100%' }}>
+                <button type="button" className="btn" onClick={() => setTerminate(null)}>
+                  Cancel
+                </button>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      if (!termEmp) {
+                        setTermErr('Choose an employee first');
+                        return;
+                      }
+                      downloadSeparationPdf(terminate, termEmp);
+                    }}
+                  >
+                    Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger"
+                    disabled={termSaving}
+                    onClick={() => void confirmTermination()}
+                  >
+                    {termSaving ? 'Saving…' : 'Confirm termination'}
+                  </button>
+                </div>
+              </div>
+            )
+          }
+        >
+          {terminate && (
+            <div className="stack leave-form-wrap">
+              {termErr && (
+                <div className="error-box" role="alert">
+                  {termErr}
+                </div>
+              )}
+              <div className="leave-doc">
+                <div className="leave-doc-accent" />
+                <header className="leave-doc-head">
+                  <div>
+                    <div className="leave-doc-company">
+                      {(termEmp?.work || termEmp?.spons || 'Group of Companies').toUpperCase()}
+                    </div>
+                    <div className="leave-doc-sub">Human Resources Department</div>
+                    <h2 className="leave-doc-title">EMPLOYMENT TERMINATION FORM</h2>
+                  </div>
+                  <div className="leave-doc-meta">
+                    <div>
+                      <span>Ref</span> {terminate.ref}
+                    </div>
+                    <div>
+                      <span>Date</span> {today}
+                    </div>
+                  </div>
+                </header>
+
+                <section className="leave-sec">
+                  <h3>1. Employee</h3>
+                  <label>
+                    Employee
+                    <select
+                      value={terminate.emp}
+                      onChange={(e) => {
+                        const emp = employees.find((x) => x.code === e.target.value);
+                        setTerminate({
+                          ...terminate,
+                          emp: e.target.value,
+                          empName: emp?.name || '',
+                        });
+                      }}
+                    >
+                      <option value="">Select…</option>
+                      {employees
+                        .filter((e) => !e.archived && e.cat !== 'Left')
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map((e) => (
+                          <option key={e.code} value={e.code}>
+                            {e.name} ({e.code})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {termEmp && (
+                    <div className="leave-fields" style={{ marginTop: '0.75rem' }}>
+                      <div>
+                        <span>Title</span>
+                        <strong>{termEmp.title || '—'}</strong>
+                      </div>
+                      <div>
+                        <span>Company</span>
+                        <strong>{termEmp.work || termEmp.spons || '—'}</strong>
+                      </div>
+                      <div>
+                        <span>Joined</span>
+                        <strong>{termEmp.hire || '—'}</strong>
+                      </div>
+                      <div>
+                        <span>Status</span>
+                        <strong>{termEmp.cat}</strong>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <section className="leave-sec">
+                  <h3>2. Termination details</h3>
+                  <div className="form-grid">
+                    <label>
+                      Last working day
+                      <input
+                        type="date"
+                        value={terminate.lastDay}
+                        onChange={(e) => setTerminate({ ...terminate, lastDay: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Contact number
+                      <input
+                        value={terminate.contact || ''}
+                        onChange={(e) => setTerminate({ ...terminate, contact: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Handover to
+                      <input
+                        value={terminate.coverName || terminate.cover || ''}
+                        onChange={(e) =>
+                          setTerminate({
+                            ...terminate,
+                            coverName: e.target.value,
+                            cover: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Reason (required)
+                    <textarea
+                      value={terminate.reason || ''}
+                      onChange={(e) => setTerminate({ ...terminate, reason: e.target.value })}
+                      placeholder="Why is employment ending?"
+                    />
+                  </label>
+                  <label>
+                    Handover notes
+                    <textarea
+                      value={terminate.handover || ''}
+                      onChange={(e) => setTerminate({ ...terminate, handover: e.target.value })}
+                    />
+                  </label>
+                </section>
+
+                <section className="leave-sec">
+                  <h3>3. Effect</h3>
+                  <p className="leave-decl">
+                    Confirming marks this employee as <strong>Left</strong> with reason{' '}
+                    <strong>Terminated</strong>. Owner-only — no manager or HR approval needed.
+                  </p>
+                </section>
+              </div>
+            </div>
+          )}
+        </SideSheet>
+      )}
     </div>
   );
 }

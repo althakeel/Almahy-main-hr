@@ -20,6 +20,22 @@ export function AccessView() {
       <h2>Staff access</h2>
 
       <div className="panel stack">
+        <h3>Web attendance (phone / any browser)</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Light check-in / check-out page for staff who are not on a Windows PC. Same desk login. Punches show as
+          Manual on Attendance.
+        </p>
+        <div className="row">
+          <a className="btn primary" href="/attend" target="_blank" rel="noreferrer">
+            Open web attendance
+          </a>
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: '0.9rem' }}>
+          Share <code>/attend</code> with staff — they can also add it to their phone home screen.
+        </p>
+      </div>
+
+      <div className="panel stack">
         <h3>PC attendance app (light)</h3>
         <p className="muted" style={{ margin: 0 }}>
           Small background app for staff Windows PCs. Install once as Administrator — it auto check-in / check-out

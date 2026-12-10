@@ -344,7 +344,12 @@ export function PortalView() {
       </div>
 
       <div className="panel stack">
-        <h3>Today</h3>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 style={{ margin: 0 }}>Today</h3>
+          <a className="btn" href="/attend" style={{ fontSize: '0.85rem' }}>
+            Open web attendance
+          </a>
+        </div>
         <div className="grid-cards">
           <div className="stat-card">
             <div className="muted">Arrived</div>

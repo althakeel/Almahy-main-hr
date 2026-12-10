@@ -326,7 +326,7 @@ export function SeparationsView() {
             Resignations &amp; terminations
           </h1>
           <p className="muted" style={{ margin: '0.35rem 0 0' }}>
-            Staff resignations follow Manager → HR → Owner. Owner can terminate someone directly.
+            Staff resignations follow Manager → HR → Owner. Terminate and delete are Owner-only — no HR step.
           </p>
         </div>
         {isOwner && (
@@ -453,7 +453,7 @@ export function SeparationsView() {
           footer={
             <div className="row leave-form-actions" style={{ justifyContent: 'space-between' }}>
               <div className="row">
-                {prev && (
+                {prev && isOwner && (
                   <button type="button" className="btn danger" onClick={() => setConfirmDel(true)}>
                     Delete
                   </button>
@@ -688,7 +688,7 @@ export function SeparationsView() {
         danger
         onCancel={() => setConfirmDel(false)}
         onConfirm={() => {
-          if (!editing || !user) return;
+          if (!editing || !user || !isOwner) return;
           void deleteSeparation(editing, user.uid).then(() => {
             setConfirmDel(false);
             setEditing(null);

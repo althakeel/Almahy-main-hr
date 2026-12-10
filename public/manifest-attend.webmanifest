@@ -1,0 +1,17 @@
+{
+  "name": "Almahy Attendance",
+  "short_name": "Attendance",
+  "description": "Check in and out from phone or browser",
+  "start_url": "/attend",
+  "display": "standalone",
+  "background_color": "#f4faf8",
+  "theme_color": "#e65747",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

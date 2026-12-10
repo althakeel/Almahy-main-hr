@@ -4,7 +4,7 @@ import { TRACKED_STATUSES } from '../types';
 import { visaStatus } from '../lib/visa';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
 
-const SERIES = ['#e65747', '#90dcca', '#f5c46b', '#7c5c9c', '#4fb5a3', '#ff8a7a', '#5b8def', '#e0a83f'];
+const SERIES = ['#e65747', '#90dcca', '#f5c46b', '#7c5c9c', '#4fb5a3', '#ff8a7a', '#5b8def', '#e0a83f', '#2bbbad', '#ff6b9d'];
 
 export function OverviewView() {
   const { employees, config } = useData();

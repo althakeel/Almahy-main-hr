@@ -112,7 +112,13 @@ service cloud.firestore {
     }
 
     match /separations/{id} {
-      allow read, write: if isHr();
+      allow read: if isHr();
+      // HR can create/update resignation records; only Owner may create terminations or delete
+      allow create: if isOwner()
+        || (isHr() && request.resource.data.kind == 'Resignation');
+      allow update: if isOwner()
+        || (isHr() && resource.data.kind == 'Resignation' && request.resource.data.kind == 'Resignation');
+      allow delete: if isOwner();
     }
 
     match /family/{id} {
