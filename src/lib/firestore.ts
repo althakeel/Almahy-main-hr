@@ -80,7 +80,7 @@ export async function ensureUserSkeleton(
     await updateDoc(ref, patch as any);
     let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
     if (!asOwner && (role === 'none' || !role)) {
-      const claimed = await raceMs(claimInviteForEmail(email, uid), 2500);
+      const claimed = await raceMs(claimInviteForEmail(email, uid), 1500);
       if (claimed) return claimed;
     }
     return {

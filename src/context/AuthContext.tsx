@@ -84,17 +84,15 @@ async function hydrateUser(u: User): Promise<UserProfile> {
       u.displayName || u.email || 'User',
       u.photoURL || undefined,
     ),
-    8000,
+    2500,
     'Firestore profile',
   );
   try {
     if (profile.role === 'owner' || isSuperAdminEmail(u.email)) {
-      void withTimeout(seedConfigIfMissing(), 4000, 'Config seed').catch((e) =>
-        console.warn('Config seed skipped', e),
-      );
+      void withTimeout(seedConfigIfMissing(), 2000, 'Config seed').catch(() => undefined);
     }
-  } catch (e) {
-    console.warn('Config seed skipped', e);
+  } catch {
+    /* ignore */
   }
   return profile;
 }
@@ -112,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const p = await withTimeout(getUserProfile(auth.currentUser.uid), 5000, 'Profile read');
+      const p = await withTimeout(getUserProfile(auth.currentUser.uid), 3000, 'Profile read');
       if (p) setProfile(p);
     } catch (e) {
       console.warn(e);
@@ -129,13 +127,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     };
 
-    // Only escape if auth never becomes ready (not during normal restore)
+    // Never stay on Connecting more than ~2.5s
     const failSafe = window.setTimeout(() => {
-      if (!auth.currentUser) {
-        finishLoading();
-        setConnection((c) => (c === 'waiting' ? 'disconnected' : c));
+      if (cancelled) return;
+      const u = auth.currentUser;
+      if (u) {
+        setUser(u);
+        setProfile((prev) => prev || fallbackProfile(u));
+        setConnection('live');
+      } else {
+        setConnection('disconnected');
       }
-    }, 12000);
+      finishLoading();
+    }, 2500);
 
     void getRedirectResult(auth).catch((e) => {
       if (!cancelled) setError(authErrorMessage(e));
@@ -155,34 +159,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Stay on Connecting until Firestore role/invite is resolved —
-        // avoids flashing login / no-access then bouncing back in.
         setUser(u);
+        // Show UI immediately with safe fallback (Owner email → owner role)
+        setProfile((prev) => prev || fallbackProfile(u));
         setConnection('waiting');
         setError(null);
+        finishLoading();
+        window.clearTimeout(failSafe);
 
+        // Upgrade role from Firestore / invite in the background
         void hydrateUser(u)
           .then((p) => {
             if (cancelled) return;
             setProfile(p);
             setConnection('live');
             setError(null);
-            finishLoading();
-            window.clearTimeout(failSafe);
           })
           .catch((e) => {
             if (cancelled) return;
-            console.error(e);
-            const fb = fallbackProfile(u);
-            setProfile(fb);
+            console.warn('hydrate', e);
+            setProfile((prev) => prev || fallbackProfile(u));
             setConnection('live');
-            setError(
-              isSuperAdminEmail(u.email)
-                ? 'Signed in as Owner. Firestore profile sync pending — publish firestore.rules.'
-                : authErrorMessage(e),
-            );
-            finishLoading();
-            window.clearTimeout(failSafe);
+            if (isSuperAdminEmail(u.email)) {
+              setError(null);
+            }
           });
       });
     } catch (e) {
@@ -237,13 +237,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInEmail = async (email: string, password: string) => {
     setError(null);
     setConnection('waiting');
-    setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (e) {
       setError(authErrorMessage(e));
       setConnection('disconnected');
-      setLoading(false);
       throw e;
     }
   };
@@ -251,7 +249,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const createEmailAccount = async (email: string, password: string, displayName?: string) => {
     setError(null);
     setConnection('waiting');
-    setLoading(true);
     try {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       if (displayName?.trim()) {
@@ -260,7 +257,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setError(authErrorMessage(e));
       setConnection('disconnected');
-      setLoading(false);
       throw e;
     }
   };
