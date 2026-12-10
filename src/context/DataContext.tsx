@@ -16,6 +16,8 @@ import type {
   FamilyMember,
   Leave,
   Quota,
+  Separation,
+  StaffResignation,
   StaffRequest,
   UserProfile,
 } from '../types';
@@ -27,7 +29,9 @@ import {
   listenFamily,
   listenLeaves,
   listenQuotas,
+  listenSeparations,
   listenUsers,
+  listAllStaffResignations,
   listAllStaffRequests,
   savePortalSum,
 } from '../lib/firestore';
@@ -35,24 +39,23 @@ import { yearBalance } from '../lib/leave';
 import { useAuth } from './AuthContext';
 import { todayISO } from '../lib/dates';
 import { hydrateRegisterFromPublicCache, loadLocalRegister } from '../lib/localRegister';
-import {
-  importStaffSheetFromGoogle,
-  pushCachedRegisterToFirestore,
-  STAFF_SHEET_ID,
-} from '../lib/sheetImport';
+import { pushCachedRegisterToFirestore } from '../lib/sheetImport';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 interface DataState {
   employees: Employee[];
   leaves: Leave[];
+  separations: Separation[];
   family: FamilyMember[];
   quotas: Quota[];
   users: UserProfile[];
   audit: AuditEntry[];
   config: AppConfig;
   staffReqs: { uid: string; empName: string; empId?: string; req: StaffRequest }[];
+  resignReqs: { uid: string; empName: string; empId?: string; req: StaffResignation }[];
   refreshStaffReqs: () => Promise<void>;
+  refreshResignReqs: () => Promise<void>;
   ready: boolean;
   dataSource: 'firestore' | 'google-sheet-cache' | 'mixed' | 'empty';
   sheetSyncNote: string | null;
@@ -79,12 +82,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { canEditHr, isOwner, user } = useAuth();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [leaves, setLeaves] = useState<Leave[]>([]);
+  const [separations, setSeparations] = useState<Separation[]>([]);
   const [family, setFamily] = useState<FamilyMember[]>([]);
   const [quotas, setQuotas] = useState<Quota[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [staffReqs, setStaffReqs] = useState<DataState['staffReqs']>([]);
+  const [resignReqs, setResignReqs] = useState<DataState['resignReqs']>([]);
   const [ready, setReady] = useState(false);
   const [dataSource, setDataSource] = useState<DataState['dataSource']>('empty');
   const [sheetSyncNote, setSheetSyncNote] = useState<string | null>(null);
@@ -133,6 +138,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
       }),
       listenLeaves(setLeaves),
+      listenSeparations(setSeparations),
       listenFamily((rows) => {
         if (rows.length) setFamily(rows);
         else {
@@ -178,19 +184,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Firestore empty — push sheet snapshot (or pull sheet first if cache missing)
+        // Firestore empty — copy light JSON snapshot only (never auto-download the heavy .xlsx on login)
         if (!loadLocalRegister()?.employees?.length) {
-          setSheetSyncNote('Pulling staff register from Google Sheet…');
-          const pulled = await importStaffSheetFromGoogle(user, STAFF_SHEET_ID, (p) => {
-            setSheetSyncNote(`${p.phase} (${p.imported})`);
-          });
-          applyLocalCache(setEmployees, setFamily, setQuotas, setDataSource);
-          if (pulled.firestoreOk) {
-            setSheetSyncNote(
-              `Imported ${pulled.imported} rows from Google Sheet → Firebase`,
-            );
-            return;
-          }
+          await hydrateRegisterFromPublicCache();
+        }
+        if (!loadLocalRegister()?.employees?.length) {
+          setSheetSyncNote(
+            'No staff cache yet — open Settings → Import sheet (or run npm run sync:sheet). Skipping heavy Excel download on sign-in.',
+          );
+          sessionStorage.removeItem('almahy-firestore-sync');
+          return;
         }
 
         setSheetSyncNote('Copying sheet staff into Firebase…');
@@ -221,10 +224,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const refreshResignReqs = async () => {
+    if (!canEditHr) return;
+    try {
+      const rows = await listAllStaffResignations();
+      const emps = employeesRef.current;
+      setResignReqs(
+        rows.map((r) => {
+          const emp = emps.find((e) => e.uid === r.uid);
+          return { ...r, empId: emp?.code, empName: emp?.name || r.empName };
+        }),
+      );
+    } catch {
+      /* ignore */
+    }
+  };
+
   useEffect(() => {
     if (!canEditHr) return;
-    const start = window.setTimeout(() => void refreshStaffReqs(), 1500);
-    const t = window.setInterval(() => void refreshStaffReqs(), 120000);
+    const start = window.setTimeout(() => {
+      void refreshStaffReqs();
+      void refreshResignReqs();
+    }, 1500);
+    const t = window.setInterval(() => {
+      void refreshStaffReqs();
+      void refreshResignReqs();
+    }, 120000);
     return () => {
       window.clearTimeout(start);
       window.clearInterval(t);
@@ -309,18 +334,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
     () => ({
       employees,
       leaves,
+      separations,
       family,
       quotas,
       users,
       audit,
       config,
       staffReqs,
+      resignReqs,
       refreshStaffReqs,
+      refreshResignReqs,
       ready,
       dataSource,
       sheetSyncNote,
     }),
-    [employees, leaves, family, quotas, users, audit, config, staffReqs, ready, dataSource, sheetSyncNote],
+    [
+      employees,
+      leaves,
+      separations,
+      family,
+      quotas,
+      users,
+      audit,
+      config,
+      staffReqs,
+      resignReqs,
+      ready,
+      dataSource,
+      sheetSyncNote,
+    ],
   );
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

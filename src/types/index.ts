@@ -71,6 +71,14 @@ export interface StaffInvite {
   emailError?: string;
 }
 
+export interface EmployeeDoc {
+  id: string;
+  label: string;
+  url?: string;
+  expiry?: string;
+  notes?: string;
+}
+
 export interface Employee {
   code: string;
   name: string;
@@ -107,8 +115,14 @@ export interface Employee {
   l_eid?: string;
   l_lab?: string;
   l_con?: string;
+  /** Extra documents beyond the fixed passport/visa/EID/labour/contract links */
+  docs?: EmployeeDoc[];
   leaveEnt?: number;
   leaveCarry?: number;
+  /** Direct manager employee code for leave approvals */
+  managerCode?: string;
+  /** HR approver employee code for leave approvals */
+  hrCode?: string;
   uid?: string;
   notes?: string;
   archived?: boolean;
@@ -248,6 +262,50 @@ export interface StaffRequest {
   decidedAt?: string;
 }
 
+export type SeparationKind = 'Resignation' | 'Termination';
+export type SeparationStatus = LeaveStatus;
+
+export interface StaffResignation {
+  id?: string;
+  lastDay: string;
+  noticeDays?: number;
+  reason: string;
+  handover?: string;
+  contact?: string;
+  cover?: string;
+  status: StaffReqStatus;
+  sepRef?: string;
+  hrNote?: string;
+  createdAt?: string;
+  decidedAt?: string;
+}
+
+export interface Separation {
+  id?: string;
+  ref: string;
+  kind: SeparationKind;
+  emp: string;
+  empName: string;
+  status: SeparationStatus;
+  lastDay: string;
+  noticeDays?: number;
+  reason?: string;
+  handover?: string;
+  contact?: string;
+  cover?: string;
+  coverName?: string;
+  mgrApproval?: LeaveApproval;
+  hrApproval?: LeaveApproval;
+  gmApproval?: LeaveApproval;
+  fromReq?: string;
+  createdAt?: string;
+  createdBy?: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface DayPunch {
   in?: string;
   out?: string;
@@ -306,6 +364,7 @@ export type TabId =
   | 'alerts'
   | 'employees'
   | 'leaves'
+  | 'separations'
   | 'attendance'
   | 'overview'
   | 'quotas'

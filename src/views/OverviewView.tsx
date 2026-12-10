@@ -2,20 +2,36 @@ import { useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { TRACKED_STATUSES } from '../types';
 import { visaStatus } from '../lib/visa';
+import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
+
+const SERIES = ['#8f2f26', '#c44538', '#b8873a', '#4a8a7d', '#d4a45a', '#6fafa0', '#e65747', '#a67c52'];
 
 export function OverviewView() {
   const { employees, config } = useData();
   const active = employees.filter((e) => !e.archived);
-
   const working = active.filter((e) => e.cat === 'Active' || e.cat === 'Remote Contract');
   const payrollTotal = working
     .filter((e) => e.payroll === 'Yes' && (e.cur || 'AED') === 'AED')
     .reduce((s, e) => s + (Number(e.sal) || 0), 0);
 
-  const byStatus = useMemo(() => {
+  const byStatus: ChartSlice[] = useMemo(() => {
+    const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
+    const colors: Record<string, string> = {
+      Active: '#4a8a7d',
+      'Remote Contract': '#6fafa0',
+      'Visa Only (not working)': '#d4a45a',
+      'Visa Cancelled': '#c44538',
+      Left: '#c9c2bc',
+    };
     const m: Record<string, number> = {};
     for (const e of active) m[e.cat] = (m[e.cat] || 0) + 1;
-    return m;
+    return order
+      .filter((k) => m[k])
+      .map((k) => ({
+        label: k.replace(' (not working)', ''),
+        value: m[k],
+        color: colors[k],
+      }));
   }, [active]);
 
   const byCompany = useMemo(() => {
@@ -25,7 +41,9 @@ export function OverviewView() {
       if (e.spons) names.add(e.spons);
     }
     return [...names].sort().map((company) => {
-      const workingHere = active.filter((e) => e.work === company && (e.cat === 'Active' || e.cat === 'Remote Contract')).length;
+      const workingHere = active.filter(
+        (e) => e.work === company && (e.cat === 'Active' || e.cat === 'Remote Contract'),
+      ).length;
       const sponsored = active.filter(
         (e) =>
           e.spons === company &&
@@ -36,57 +54,95 @@ export function OverviewView() {
         return s === 'Valid' || s === 'Urgent' || s === 'Expiring soon';
       }).length;
       const expired = sponsored.filter((e) => visaStatus(e, config.th) === 'Expired').length;
-      const leaversNc = active.filter((e) => e.spons === company && e.cat === 'Left' && e.cancel === 'Not Cancelled').length;
+      const leaversNc = active.filter(
+        (e) => e.spons === company && e.cat === 'Left' && e.cancel === 'Not Cancelled',
+      ).length;
       const payroll = active
-        .filter((e) => e.work === company && e.payroll === 'Yes' && (e.cur || 'AED') === 'AED' && (e.cat === 'Active' || e.cat === 'Remote Contract'))
+        .filter(
+          (e) =>
+            e.work === company &&
+            e.payroll === 'Yes' &&
+            (e.cur || 'AED') === 'AED' &&
+            (e.cat === 'Active' || e.cat === 'Remote Contract'),
+        )
         .reduce((s, e) => s + (Number(e.sal) || 0), 0);
       return { company, workingHere, valid, expired, leaversNc, payroll };
     });
   }, [active, config.th]);
 
-  const byExch = useMemo(() => {
-    const m = new Map<string, { n: number; aed: number }>();
-    for (const e of working.filter((x) => x.payroll === 'Yes' && (x.cur || 'AED') === 'AED')) {
-      const k = e.exch || 'Not set yet';
-      const cur = m.get(k) || { n: 0, aed: 0 };
-      cur.n += 1;
-      cur.aed += Number(e.sal) || 0;
-      m.set(k, cur);
-    }
-    return [...m.entries()].sort((a, b) => b[1].aed - a[1].aed);
-  }, [working]);
+  const companyBars: ChartSlice[] = byCompany
+    .filter((r) => r.workingHere > 0)
+    .sort((a, b) => b.workingHere - a.workingHere)
+    .slice(0, 8)
+    .map((r, i) => ({
+      label: r.company.length > 16 ? `${r.company.slice(0, 14)}…` : r.company,
+      value: r.workingHere,
+      color: SERIES[i % SERIES.length],
+    }));
 
-  const byNat = useMemo(() => {
+  const byNat: ChartSlice[] = useMemo(() => {
     const m = new Map<string, number>();
     for (const e of working) {
       const k = e.nat || 'Unknown';
       m.set(k, (m.get(k) || 0) + 1);
     }
-    const max = Math.max(1, ...m.values());
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([nat, n]) => ({ nat, n, pct: (n / max) * 100 }));
+    return [...m.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([label, value], i) => ({
+        label,
+        value,
+        color: SERIES[i % SERIES.length],
+      }));
   }, [working]);
 
   return (
-    <div className="stack">
-      <div>
-        <h2 className="display" style={{ fontSize: '1.8rem' }}>
-          {working.length} people working across the group · AED {payrollTotal.toLocaleString()} monthly payroll
-        </h2>
-        <p className="muted">{Object.entries(byStatus).map(([k, v]) => `${v} ${k}`).join(' · ')}</p>
+    <div className="board">
+      <section className="board-hero" style={{ minHeight: 140 }}>
+        <div className="board-hero-metrics">
+          <div className="board-hero-metric">
+            <strong>{working.length}</strong>
+            <em>Working</em>
+          </div>
+          <div className="board-hero-metric">
+            <strong>{payrollTotal >= 1000 ? `${Math.round(payrollTotal / 1000)}k` : payrollTotal}</strong>
+            <em>Payroll (AED)</em>
+          </div>
+          <div className="board-hero-metric">
+            <strong>{active.length}</strong>
+            <em>In register</em>
+          </div>
+        </div>
+      </section>
+
+      <div className="board-row board-row--2">
+        <section className="board-card board-card--grow">
+          <h3>Headcount by company</h3>
+          <RankChart items={companyBars} />
+        </section>
+        <section className="board-card">
+          <h3>Status</h3>
+          <DonutChart slices={byStatus} size={200} thickness={36} centerLabel={String(active.length)} centerSub="staff" />
+        </section>
       </div>
 
-      <div className="panel stack">
-        <h3>By company</h3>
+      <section className="board-card">
+        <h3>Nationality</h3>
+        <HBarChart items={byNat} />
+      </section>
+
+      <section className="board-card">
+        <h3>Company detail</h3>
         <div className="table-wrap">
           <table className="data">
             <thead>
               <tr>
                 <th>Company</th>
-                <th>Working here</th>
-                <th>Valid visas on it</th>
-                <th>Expired visas</th>
-                <th>Leavers not cancelled</th>
-                <th>Monthly payroll AED</th>
+                <th>Working</th>
+                <th>Valid visas</th>
+                <th>Expired</th>
+                <th>Leavers NC</th>
+                <th>Payroll AED</th>
               </tr>
             </thead>
             <tbody>
@@ -103,46 +159,7 @@ export function OverviewView() {
             </tbody>
           </table>
         </div>
-      </div>
-
-      <div className="panel stack">
-        <h3>Payroll by exchange house / bank</h3>
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Channel</th>
-                <th>Employees</th>
-                <th>Monthly AED</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byExch.map(([k, v]) => (
-                <tr key={k}>
-                  <td>{k}</td>
-                  <td>{v.n}</td>
-                  <td>{v.aed.toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="panel stack">
-        <h3>Working staff by nationality</h3>
-        {byNat.map((r) => (
-          <div key={r.nat} className="stack" style={{ gap: '0.25rem' }}>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <span>{r.nat}</span>
-              <span className="muted">{r.n}</span>
-            </div>
-            <div className="bar">
-              <span style={{ width: `${r.pct}%` }} />
-            </div>
-          </div>
-        ))}
-      </div>
+      </section>
     </div>
   );
 }

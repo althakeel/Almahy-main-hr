@@ -3,18 +3,32 @@ import { useAuth } from '../context/AuthContext';
 import {
   listenAttMonth,
   listenPortal,
+  listenStaffResignations,
   listenStaffRequests,
   punchAttendance,
+  submitStaffResignation,
   submitStaffRequest,
   touchPortalSeen,
+  updateStaffResignation,
   updateStaffRequest,
 } from '../lib/firestore';
-import type { AttMonth, Employee, Leave, LeaveType, PortalDoc, StaffRequest } from '../types';
+import type {
+  AttMonth,
+  Employee,
+  Leave,
+  LeaveType,
+  PortalDoc,
+  Separation,
+  StaffResignation,
+  StaffRequest,
+} from '../types';
 import { DEFAULT_CONFIG, LEAVE_TYPES } from '../types';
 import { computeDays, findOverlap, makeLeaveRef, returnToWorkDate } from '../lib/leave';
+import { makeSeparationRef } from '../lib/separation';
 import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO } from '../lib/dates';
 import { downloadLeavePdf } from '../lib/pdfLeave';
+import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
@@ -22,6 +36,7 @@ export function PortalView() {
   const { user, profile } = useAuth();
   const [portal, setPortal] = useState<PortalDoc>({});
   const [reqs, setReqs] = useState<StaffRequest[]>([]);
+  const [resignReqs, setResignReqs] = useState<StaffResignation[]>([]);
   const [att, setAtt] = useState<AttMonth>({ days: {} });
   const [type, setType] = useState<LeaveType>('Annual Leave');
   const [start, setStart] = useState(todayISO());
@@ -33,6 +48,15 @@ export function PortalView() {
   const [reason, setReason] = useState('');
   const [handover, setHandover] = useState('');
   const [pdfRef, setPdfRef] = useState(() => makeLeaveRef());
+  const [resignLastDay, setResignLastDay] = useState(todayISO());
+  const [resignNotice, setResignNotice] = useState(30);
+  const [resignReason, setResignReason] = useState('');
+  const [resignHandover, setResignHandover] = useState('');
+  const [resignCover, setResignCover] = useState('');
+  const [resignContact, setResignContact] = useState('');
+  const [resignRef, setResignRef] = useState(() => makeSeparationRef('Resignation'));
+  const [resignMsg, setResignMsg] = useState<string | null>(null);
+  const [resignErr, setResignErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ownLeaves, setOwnLeaves] = useState<Leave[]>([]);
@@ -49,10 +73,12 @@ export function PortalView() {
     const u1 = listenPortal(user.uid, setPortal);
     const u2 = listenStaffRequests(user.uid, setReqs);
     const u3 = listenAttMonth(user.uid, ym, setAtt);
+    const u4 = listenStaffResignations(user.uid, setResignReqs);
     return () => {
       u1();
       u2();
       u3();
+      u4();
     };
   }, [user, ym]);
 
@@ -66,6 +92,10 @@ export function PortalView() {
   useEffect(() => {
     if (!contact && sum?.mobile) setContact(sum.mobile);
   }, [sum?.mobile, contact]);
+
+  useEffect(() => {
+    if (!resignContact && sum?.mobile) setResignContact(sum.mobile);
+  }, [sum?.mobile, resignContact]);
 
   const daysInfo = useMemo(() => computeDays(start, end, mode), [start, end, mode]);
   const ret = returnToWorkDate(end, mode);
@@ -200,6 +230,71 @@ export function PortalView() {
     setHandover('');
     setDest('');
     setPdfRef(makeLeaveRef());
+  };
+
+  const asResignation = (): Separation => ({
+    ref: resignRef,
+    kind: 'Resignation',
+    emp: sum?.code || sum?.emp || '',
+    empName: sum?.name || '',
+    status: 'Requested',
+    lastDay: resignLastDay,
+    noticeDays: resignNotice,
+    reason: resignReason,
+    handover: resignHandover,
+    contact: resignContact,
+    coverName: resignCover,
+    createdAt: nowISO(),
+  });
+
+  const downloadResignForm = () => {
+    setResignErr(null);
+    if (!sum?.code && !sum?.emp) {
+      setResignErr('Your login is not linked to a staff record yet — ask HR to link you first.');
+      return;
+    }
+    if (!resignReason.trim()) {
+      setResignErr('Please enter a reason for resignation');
+      return;
+    }
+    downloadSeparationPdf(asResignation(), asEmployee());
+  };
+
+  const submitResignation = async () => {
+    setResignErr(null);
+    setResignMsg(null);
+    if (!user) return;
+    if (!sum?.code && !sum?.emp) {
+      setResignErr('Your login is not linked to a staff record yet — ask HR to link you first.');
+      return;
+    }
+    if (resignLastDay < today) {
+      setResignErr('Last working day cannot be in the past');
+      return;
+    }
+    if (!resignReason.trim()) {
+      setResignErr('Please enter a reason for resignation');
+      return;
+    }
+    const open = resignReqs.some((r) => r.status === 'Submitted' || r.status === 'In review');
+    if (open) {
+      setResignErr('You already have a resignation request in progress');
+      return;
+    }
+    await submitStaffResignation(user.uid, {
+      lastDay: resignLastDay,
+      noticeDays: resignNotice,
+      reason: resignReason.trim(),
+      handover: resignHandover,
+      contact: resignContact,
+      cover: resignCover,
+      status: 'Submitted',
+      sepRef: resignRef,
+    });
+    setResignMsg('Your resignation was sent to HR. Manager → HR → Owner will review it.');
+    setResignReason('');
+    setResignHandover('');
+    setResignRef(makeSeparationRef('Resignation'));
   };
 
   const firstName = (sum?.name || profile?.displayName || 'there').split(' ')[0];
@@ -472,7 +567,7 @@ export function PortalView() {
           <section className="leave-sec">
             <h3>6. Approvals</h3>
             <div className="leave-approvals">
-              {['Direct manager', 'Human Resources', 'General manager'].map((role) => (
+              {['Direct manager', 'Human Resources', 'CFO / Owner'].map((role) => (
                 <div key={role} className="leave-approval-box">
                   <strong>{role}</strong>
                   <div className="leave-approval-checks">
@@ -484,6 +579,10 @@ export function PortalView() {
                 </div>
               ))}
             </div>
+            <p className="muted" style={{ marginTop: '0.65rem' }}>
+              After you submit, your request goes to your manager first, then HR, then the CFO /
+              Owner.
+            </p>
           </section>
 
           <p className="leave-doc-foot">
@@ -502,9 +601,180 @@ export function PortalView() {
         </div>
       </div>
 
+      <div className="panel stack leave-form-wrap">
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3 style={{ margin: 0 }}>Resign from the company</h3>
+          <div className="row">
+            <button type="button" className="btn" onClick={downloadResignForm}>
+              Download PDF
+            </button>
+            <button type="button" className="btn primary" onClick={() => void submitResignation()}>
+              Submit resignation
+            </button>
+          </div>
+        </div>
+        {resignErr && (
+          <div className="error-box" role="alert">
+            {resignErr}
+          </div>
+        )}
+        {resignMsg && <p>{resignMsg}</p>}
+
+        <div className="leave-doc">
+          <div className="leave-doc-accent" />
+          <header className="leave-doc-head">
+            <div>
+              <div className="leave-doc-company">
+                {(sum?.company || 'Group of Companies').toUpperCase()}
+              </div>
+              <div className="leave-doc-sub">Human Resources Department</div>
+              <h2 className="leave-doc-title">RESIGNATION REQUEST FORM</h2>
+            </div>
+            <div className="leave-doc-meta">
+              <div>
+                <span>Ref</span> {resignRef}
+              </div>
+              <div>
+                <span>Date</span> {today}
+              </div>
+            </div>
+          </header>
+
+          <section className="leave-sec">
+            <h3>1. Employee information</h3>
+            <div className="leave-fields">
+              <div>
+                <span>Employee name</span>
+                <strong>{sum?.name || '—'}</strong>
+              </div>
+              <div>
+                <span>Employee code</span>
+                <strong>{sum?.code || '—'}</strong>
+              </div>
+              <div>
+                <span>Job title</span>
+                <strong>{sum?.title || '—'}</strong>
+              </div>
+              <div>
+                <span>Company</span>
+                <strong>{sum?.company || '—'}</strong>
+              </div>
+              <div>
+                <span>Date of joining</span>
+                <strong>{sum?.hire || '—'}</strong>
+              </div>
+              <div>
+                <span>Mobile</span>
+                <strong>{sum?.mobile || '—'}</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="leave-sec">
+            <h3>2. Resignation details</h3>
+            <div className="form-grid">
+              <label>
+                Last working day
+                <input
+                  type="date"
+                  min={today}
+                  value={resignLastDay}
+                  onChange={(e) => setResignLastDay(e.target.value)}
+                />
+              </label>
+              <label>
+                Notice period (days)
+                <input
+                  type="number"
+                  min={0}
+                  value={resignNotice}
+                  onChange={(e) => setResignNotice(Number(e.target.value) || 0)}
+                />
+              </label>
+              <label>
+                Contact number
+                <input
+                  value={resignContact}
+                  onChange={(e) => setResignContact(e.target.value)}
+                />
+              </label>
+              <label>
+                Handover to
+                <input
+                  value={resignCover}
+                  onChange={(e) => setResignCover(e.target.value)}
+                  placeholder="Name of colleague taking over"
+                />
+              </label>
+            </div>
+            <label>
+              Reason for resignation (required)
+              <textarea
+                value={resignReason}
+                onChange={(e) => setResignReason(e.target.value)}
+              />
+            </label>
+            <label>
+              Handover notes (pending tasks, files, contacts)
+              <textarea
+                value={resignHandover}
+                onChange={(e) => setResignHandover(e.target.value)}
+              />
+            </label>
+          </section>
+
+          <section className="leave-sec">
+            <h3>3. Employee declaration</h3>
+            <p className="leave-decl">
+              I hereby resign from my position with the company. I confirm that my last working day will
+              be <strong>{resignLastDay}</strong> and that the information above is correct. I will complete
+              handover and clearance as required under company policy and the UAE Labour Law.
+            </p>
+            <div className="leave-sign-row">
+              <span>Employee signature: ________________________</span>
+              <span>Date: ______________</span>
+            </div>
+          </section>
+
+          <section className="leave-sec">
+            <h3>4. Approvals</h3>
+            <div className="leave-approvals">
+              {['Direct manager', 'Human Resources', 'CFO / Owner'].map((role) => (
+                <div key={role} className="leave-approval-box">
+                  <strong>{role}</strong>
+                  <div className="leave-approval-checks">
+                    <span>☐ Approved</span>
+                    <span>☐ Rejected</span>
+                  </div>
+                  <div className="muted">Name ________</div>
+                  <div className="muted">Signature ____ · Date ____</div>
+                </div>
+              ))}
+            </div>
+            <p className="muted" style={{ marginTop: '0.65rem' }}>
+              After you submit, your resignation goes to your manager first, then HR, then the CFO /
+              Owner.
+            </p>
+          </section>
+
+          <p className="leave-doc-foot">
+            {resignRef} · Fill the form, download PDF to print and sign, then submit for review.
+          </p>
+        </div>
+
+        <div className="row leave-form-actions">
+          <button type="button" className="btn" onClick={downloadResignForm}>
+            Download PDF
+          </button>
+          <button type="button" className="btn primary" onClick={() => void submitResignation()}>
+            Submit resignation
+          </button>
+        </div>
+      </div>
+
       <div className="panel stack">
-        <h3>My requests</h3>
-        {reqs.length === 0 && <p className="muted">No requests yet</p>}
+        <h3>My leave requests</h3>
+        {reqs.length === 0 && <p className="muted">No leave requests yet</p>}
         {reqs
           .slice()
           .sort((a, b) => ((a.createdAt || '') < (b.createdAt || '') ? 1 : -1))
@@ -563,6 +833,65 @@ export function PortalView() {
                     type="button"
                     className="btn"
                     onClick={() => void updateStaffRequest(user!.uid, r.id!, { status: 'Cancelled' })}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+      </div>
+
+      <div className="panel stack">
+        <h3>My resignation requests</h3>
+        {resignReqs.length === 0 && <p className="muted">No resignation requests yet</p>}
+        {resignReqs
+          .slice()
+          .sort((a, b) => ((a.createdAt || '') < (b.createdAt || '') ? 1 : -1))
+          .map((r) => (
+            <div key={r.id} className="row" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <div>
+                  {r.createdAt?.slice(0, 10)} · Last day {r.lastDay}
+                  {r.noticeDays != null ? ` · ${r.noticeDays}d notice` : ''}
+                </div>
+                <span className="pill pill-grey">{r.status}</span>
+                {r.sepRef && <span className="muted"> · {r.sepRef}</span>}
+                {r.hrNote && <div className="muted">{r.hrNote}</div>}
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    downloadSeparationPdf(
+                      {
+                        ref: r.sepRef || r.id || resignRef,
+                        kind: 'Resignation',
+                        emp: sum?.code || sum?.emp || '',
+                        empName: sum?.name || '',
+                        status: 'Requested',
+                        lastDay: r.lastDay,
+                        noticeDays: r.noticeDays,
+                        reason: r.reason,
+                        handover: r.handover,
+                        contact: r.contact,
+                        coverName: r.cover,
+                        createdAt: r.createdAt,
+                      },
+                      asEmployee(),
+                    );
+                  }}
+                >
+                  PDF
+                </button>
+                {r.status === 'Submitted' && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      void updateStaffResignation(user!.uid, r.id!, { status: 'Cancelled' })
+                    }
                   >
                     Cancel
                   </button>

@@ -4,8 +4,23 @@ import { useData } from '../context/DataContext';
 import { SideSheet } from '../components/SideSheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Toast } from '../components/Toast';
-import type { Employee, EmployeeStatus } from '../types';
+import type { Employee, EmployeeDoc, EmployeeStatus } from '../types';
 import { TRACKED_STATUSES } from '../types';
+
+const EXTRA_DOC_PRESETS = [
+  'Offer letter',
+  'Insurance card',
+  'Medical fitness',
+  'Degree / certificate',
+  'MoHRE / labour contract',
+  'Bank letter',
+  'NOC',
+  'Other',
+];
+
+function newDocId(): string {
+  return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
 import { statusColor, visaStatus } from '../lib/visa';
 import { archiveEmployee, deleteEmployee, saveEmployee } from '../lib/firestore';
 import { employeesToCsv, downloadText } from '../lib/csv';
@@ -83,19 +98,37 @@ export function EmployeesView({
   const [confirmDel, setConfirmDel] = useState(false);
   const [confirmArch, setConfirmArch] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [baseline, setBaseline] = useState<string>('');
   const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
+
+  const openEmployee = useCallback((e: Employee, asNew = false) => {
+    const copy = { ...e };
+    setEditing(copy);
+    setIsNew(asNew);
+    setBaseline(JSON.stringify(copy));
+    setDirty(asNew);
+    setErr(null);
+  }, []);
+
+  useEffect(() => {
+    if (!editing) {
+      setDirty(false);
+      return;
+    }
+    setDirty(JSON.stringify(editing) !== baseline);
+  }, [editing, baseline]);
 
   useEffect(() => {
     if (openCode) {
       const e = employees.find((x) => x.code === openCode);
       if (e) {
-        setEditing({ ...e });
-        setIsNew(false);
+        openEmployee(e, false);
         onOpened?.();
       }
     }
-  }, [openCode, employees, onOpened]);
+  }, [openCode, employees, onOpened, openEmployee]);
 
   const rows = useMemo(() => {
     const qq = q.trim().toLowerCase();
@@ -150,6 +183,8 @@ export function EmployeesView({
     const prev = isNew ? null : employees.find((e) => e.code === cleaned.code) || null;
     try {
       await saveEmployee(cleaned, user.uid, prev);
+      setDirty(false);
+      setBaseline(JSON.stringify(cleaned));
       setEditing(null);
       setToast({ message: isNew ? `Added ${name}` : `Saved ${name}`, kind: 'ok' });
     } catch (e) {
@@ -214,9 +249,7 @@ export function EmployeesView({
           type="button"
           className="btn primary"
           onClick={() => {
-            setEditing(emptyEmp());
-            setIsNew(true);
-            setErr(null);
+            openEmployee(emptyEmp(), true);
           }}
         >
           + Add employee
@@ -253,11 +286,7 @@ export function EmployeesView({
             <button
               type="button"
               className="btn primary"
-              onClick={() => {
-                setEditing(emptyEmp());
-                setIsNew(true);
-                setErr(null);
-              }}
+              onClick={() => openEmployee(emptyEmp(), true)}
             >
               + Add employee
             </button>
@@ -273,6 +302,8 @@ export function EmployeesView({
                   <th>Name</th>
                   <th>Status</th>
                   <th>Working at</th>
+                  <th>Manager</th>
+                  <th>HR</th>
                   <th>Visa on</th>
                   <th>Visa expiry</th>
                   <th>Days</th>
@@ -285,6 +316,10 @@ export function EmployeesView({
               <tbody>
                 {rows.map((e) => {
                   const vs = visaStatus(e, config.th);
+                  const mgr = e.managerCode
+                    ? employees.find((x) => x.code === e.managerCode)
+                    : undefined;
+                  const hr = e.hrCode ? employees.find((x) => x.code === e.hrCode) : undefined;
                   return (
                     <tr key={e.code}>
                       <td>{e.code}</td>
@@ -292,10 +327,7 @@ export function EmployeesView({
                         <button
                           type="button"
                           className="linkish"
-                          onClick={() => {
-                            setEditing({ ...e });
-                            setIsNew(false);
-                          }}
+                          onClick={() => openEmployee(e, false)}
                         >
                           {e.name}
                         </button>
@@ -307,6 +339,8 @@ export function EmployeesView({
                       </td>
                       <td>{e.cat}</td>
                       <td>{e.work}</td>
+                      <td>{mgr ? mgr.name.split(' ')[0] : e.managerCode || '—'}</td>
+                      <td>{hr ? hr.name.split(' ')[0] : e.hrCode || '—'}</td>
                       <td>{e.spons}</td>
                       <td>{e.vtype === 'Visit Visa' ? e.visit : e.vexp}</td>
                       <td>{/* days filled visually via pill */}</td>
@@ -329,10 +363,7 @@ export function EmployeesView({
                 type="button"
                 className="mobile-card"
                 style={{ textAlign: 'left' }}
-                onClick={() => {
-                  setEditing({ ...e });
-                  setIsNew(false);
-                }}
+                onClick={() => openEmployee(e, false)}
               >
                 <strong>{e.name}</strong>
                 <div className="muted">
@@ -357,8 +388,9 @@ export function EmployeesView({
         footer={
           editing && (
             <div className="row">
+              {dirty && <span className="save-hint">Unsaved changes</span>}
               <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? 'Saving…' : dirty ? 'Save changes' : 'Save'}
               </button>
               {!isNew && (
                 <button type="button" className="btn" onClick={() => setConfirmArch(true)}>
@@ -631,6 +663,104 @@ export function EmployeesView({
                 </label>
               ))}
             </div>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem' }}>
+              <h3 style={{ margin: 0 }}>More documents</h3>
+              <div className="row">
+                <select
+                  id="extra-doc-preset"
+                  defaultValue=""
+                  aria-label="Document type to add"
+                  onChange={(e) => {
+                    const label = e.target.value;
+                    if (!label) return;
+                    const doc: EmployeeDoc = {
+                      id: newDocId(),
+                      label: label === 'Other' ? 'Document' : label,
+                      url: '',
+                    };
+                    setEditing({ ...editing, docs: [...(editing.docs || []), doc] });
+                    e.target.value = '';
+                  }}
+                >
+                  <option value="">Add document…</option>
+                  {EXTRA_DOC_PRESETS.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    const doc: EmployeeDoc = { id: newDocId(), label: 'Document', url: '' };
+                    setEditing({ ...editing, docs: [...(editing.docs || []), doc] });
+                  }}
+                >
+                  + Add
+                </button>
+              </div>
+            </div>
+            {(editing.docs || []).length === 0 ? (
+              <p className="muted">No extra documents yet. Use Add document to attach more links.</p>
+            ) : (
+              <div className="stack" style={{ gap: '0.65rem' }}>
+                {(editing.docs || []).map((doc, i) => (
+                  <div key={doc.id} className="form-grid" style={{ alignItems: 'end' }}>
+                    <label>
+                      Label
+                      <input
+                        value={doc.label}
+                        onChange={(e) => {
+                          const docs = [...(editing.docs || [])];
+                          docs[i] = { ...docs[i], label: e.target.value };
+                          setEditing({ ...editing, docs });
+                        }}
+                      />
+                    </label>
+                    <label>
+                      URL
+                      <input
+                        value={doc.url || ''}
+                        placeholder="https://…"
+                        onChange={(e) => {
+                          const docs = [...(editing.docs || [])];
+                          docs[i] = { ...docs[i], url: e.target.value };
+                          setEditing({ ...editing, docs });
+                        }}
+                      />
+                      {doc.url?.startsWith('https://') && (
+                        <a href={doc.url} target="_blank" rel="noreferrer">
+                          Open
+                        </a>
+                      )}
+                    </label>
+                    <label>
+                      Expiry (optional)
+                      <input
+                        type="date"
+                        value={dateInputValue(doc.expiry)}
+                        onChange={(e) => {
+                          const docs = [...(editing.docs || [])];
+                          docs[i] = { ...docs[i], expiry: e.target.value || undefined };
+                          setEditing({ ...editing, docs });
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn danger"
+                      onClick={() => {
+                        const docs = (editing.docs || []).filter((d) => d.id !== doc.id);
+                        setEditing({ ...editing, docs: docs.length ? docs : undefined });
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <h3>Leave entitlement</h3>
             <div className="form-grid">
               <label>
@@ -659,6 +789,55 @@ export function EmployeesView({
                   }
                 />
               </label>
+            </div>
+            <h3>Leave approvers</h3>
+            <p className="muted" style={{ marginTop: 0 }}>
+              For each staff member, pick who must approve their leave: Manager first, then HR, then
+              CFO / Owner.
+            </p>
+            <div className="form-grid">
+              <label>
+                Direct manager
+                <select
+                  value={editing.managerCode || ''}
+                  onChange={(e) =>
+                    setEditing({ ...editing, managerCode: e.target.value || undefined })
+                  }
+                >
+                  <option value="">— Choose manager —</option>
+                  {employees
+                    .filter((e) => !e.archived && e.code !== editing.code)
+                    .map((e) => (
+                      <option key={e.code} value={e.code}>
+                        {e.code} · {e.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                HR approver
+                <select
+                  value={editing.hrCode || ''}
+                  onChange={(e) =>
+                    setEditing({ ...editing, hrCode: e.target.value || undefined })
+                  }
+                >
+                  <option value="">— Choose HR —</option>
+                  {employees
+                    .filter((e) => !e.archived && e.code !== editing.code)
+                    .map((e) => (
+                      <option key={e.code} value={e.code}>
+                        {e.code} · {e.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+            <div className="row" style={{ marginTop: '0.35rem' }}>
+              <button type="button" className="btn primary" disabled={saving || !dirty} onClick={() => void save()}>
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+              {dirty && <span className="muted">Save after choosing manager / HR</span>}
             </div>
             <h3>Notes</h3>
             <label>

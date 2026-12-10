@@ -7,6 +7,7 @@ import type { TabId } from './types';
 import { AlertsView } from './views/AlertsView';
 import { EmployeesView } from './views/EmployeesView';
 import { LeavesView } from './views/LeavesView';
+import { SeparationsView } from './views/SeparationsView';
 import { AttendanceView } from './views/AttendanceView';
 import { OverviewView } from './views/OverviewView';
 import { QuotasView } from './views/QuotasView';
@@ -34,6 +35,7 @@ function hashToTab(): TabId {
     'alerts',
     'employees',
     'leaves',
+    'separations',
     'attendance',
     'overview',
     'quotas',
@@ -315,9 +317,10 @@ function AppBody({
     : 0;
 
   const hrTabs: { id: TabId; label: string; badge?: number }[] = [
-    { id: 'alerts', label: 'Alerts', badge: alertCount || undefined },
+    { id: 'alerts', label: 'Dashboard', badge: alertCount || undefined },
     { id: 'employees', label: 'Employees' },
     { id: 'leaves', label: 'Leaves' },
+    { id: 'separations', label: 'Exit' },
     { id: 'attendance', label: 'Attendance' },
     { id: 'overview', label: 'Overview' },
     ...(isOwner ? [{ id: 'quotas' as TabId, label: 'Visa quotas' }] : []),
@@ -379,7 +382,7 @@ function AppBody({
           </nav>
         )}
       </header>
-      <main className="main">
+      <main className={`main ${tab === 'alerts' ? 'main--wide' : ''}`}>
         {data.sheetSyncNote && canEditHr && (
           <div
             className={/fail|error|No access|not enabled|not found|missing/i.test(data.sheetSyncNote) ? 'error-box' : 'status-banner'}
@@ -414,6 +417,8 @@ function AppBody({
           />
         ) : tab === 'leaves' ? (
           <LeavesView presetEmp={leaveEmp} />
+        ) : tab === 'separations' ? (
+          <SeparationsView />
         ) : tab === 'attendance' ? (
           <AttendanceView />
         ) : tab === 'overview' ? (

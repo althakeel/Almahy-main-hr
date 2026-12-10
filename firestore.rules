@@ -111,6 +111,10 @@ service cloud.firestore {
       allow read, write: if isHr();
     }
 
+    match /separations/{id} {
+      allow read, write: if isHr();
+    }
+
     match /family/{id} {
       allow read, write: if isHr();
     }
@@ -141,6 +145,10 @@ service cloud.firestore {
       allow read, write: if isSelf(uid) || isHr();
 
       match /req/{id} {
+        allow read, write: if isSelf(uid) || isHr();
+      }
+
+      match /sep/{id} {
         allow read, write: if isSelf(uid) || isHr();
       }
 

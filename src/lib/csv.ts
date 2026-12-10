@@ -43,6 +43,8 @@ export function employeesToCsv(employees: Employee[], config: AppConfig): string
     'mail_p',
     'leaveEnt',
     'leaveCarry',
+    'managerCode',
+    'hrCode',
     'uid',
     'notes',
     'archived',

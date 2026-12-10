@@ -24,7 +24,9 @@ import type {
   Leave,
   PortalDoc,
   Quota,
+  Separation,
   StaffInvite,
+  StaffResignation,
   StaffRequest,
   UserProfile,
 } from '../types';
@@ -339,6 +341,100 @@ export async function deleteLeave(leave: Leave, by: string): Promise<void> {
   const id = leave.id || leave.ref;
   await deleteDoc(doc(db, 'leaves', id));
   await writeAudit({ by, action: 'delete', path: `leaves/${id}`, name: leave.ref, from: leave });
+}
+
+export function listenSeparations(cb: (rows: Separation[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'separations'),
+    (snap) => {
+      cb(snap.docs.map((d) => ({ ...(d.data() as Separation), id: d.id })));
+    },
+    ignoreListenError,
+  );
+}
+
+export async function saveSeparation(
+  sep: Separation,
+  by: string,
+  prev?: Separation | null,
+): Promise<string> {
+  const id = sep.id || sep.ref;
+  const payload = cleanDoc({
+    ...sep,
+    id,
+    updatedAt: nowISO(),
+    updatedBy: by,
+  } as Record<string, unknown>);
+  await setDoc(doc(db, 'separations', id), payload, { merge: true });
+  await writeAudit({
+    by,
+    action: prev ? 'update' : 'create',
+    path: `separations/${id}`,
+    name: sep.ref,
+    changes: diffFields(
+      prev as unknown as Record<string, unknown>,
+      sep as unknown as Record<string, unknown>,
+    ).slice(0, 20),
+  });
+  return id;
+}
+
+export async function deleteSeparation(sep: Separation, by: string): Promise<void> {
+  const id = sep.id || sep.ref;
+  await deleteDoc(doc(db, 'separations', id));
+  await writeAudit({ by, action: 'delete', path: `separations/${id}`, name: sep.ref, from: sep });
+}
+
+export function listenStaffResignations(uid: string, cb: (rows: StaffResignation[]) => void): Unsubscribe {
+  return onSnapshot(collection(db, 'portal', uid, 'sep'), (snap) => {
+    cb(snap.docs.map((d) => ({ ...(d.data() as StaffResignation), id: d.id })));
+  });
+}
+
+export async function submitStaffResignation(uid: string, req: StaffResignation): Promise<string> {
+  const id = doc(collection(db, 'portal', uid, 'sep')).id;
+  await setDoc(doc(db, 'portal', uid, 'sep', id), { ...req, id, createdAt: nowISO() });
+  return id;
+}
+
+export async function updateStaffResignation(
+  uid: string,
+  id: string,
+  patch: Partial<StaffResignation>,
+): Promise<void> {
+  await updateDoc(doc(db, 'portal', uid, 'sep', id), patch);
+}
+
+export async function listAllStaffResignations(): Promise<
+  { uid: string; empName: string; empId?: string; req: StaffResignation }[]
+> {
+  const users = await getDocs(collection(db, 'users'));
+  const candidates = users.docs.filter((u) => {
+    const role = (u.data() as UserProfile).role;
+    return role === 'employee' || role === 'hr';
+  });
+  const out: { uid: string; empName: string; empId?: string; req: StaffResignation }[] = [];
+  const chunk = 8;
+  for (let i = 0; i < candidates.length; i += chunk) {
+    const slice = candidates.slice(i, i + chunk);
+    const parts = await Promise.all(
+      slice.map(async (u) => {
+        const uid = u.id;
+        const profile = u.data() as UserProfile;
+        const reqs = await getDocs(collection(db, 'portal', uid, 'sep'));
+        const rows: { uid: string; empName: string; empId?: string; req: StaffResignation }[] = [];
+        for (const r of reqs.docs) {
+          const req = { id: r.id, ...(r.data() as StaffResignation) };
+          if (req.status === 'Submitted' || req.status === 'In review') {
+            rows.push({ uid, empName: profile.displayName || profile.email, empId: undefined, req });
+          }
+        }
+        return rows;
+      }),
+    );
+    for (const rows of parts) out.push(...rows);
+  }
+  return out;
 }
 
 export async function saveFamily(row: FamilyMember, by: string): Promise<string> {

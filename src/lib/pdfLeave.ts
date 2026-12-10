@@ -3,11 +3,11 @@ import { format, parseISO } from 'date-fns';
 import type { CountMode, Employee, Leave } from '../types';
 import { returnToWorkDate } from './leave';
 
-const ORANGE: [number, number, number] = [255, 74, 28];
-const GREY: [number, number, number] = [238, 238, 238];
-const INK: [number, number, number] = [28, 28, 28];
-const MUTED: [number, number, number] = [110, 110, 110];
-const LINE: [number, number, number] = [190, 190, 190];
+const ORANGE: [number, number, number] = [230, 87, 71]; /* coral */
+const GREY: [number, number, number] = [247, 250, 248];
+const INK: [number, number, number] = [28, 36, 34];
+const MUTED: [number, number, number] = [107, 120, 116];
+const LINE: [number, number, number] = [144, 220, 202];
 
 const TYPE_LABELS: { full: string; short: string }[] = [
   { full: 'Annual Leave', short: 'Annual' },
@@ -292,7 +292,7 @@ export function downloadLeavePdf(
   const roles: { label: string; ap?: Leave['mgrApproval'] }[] = [
     { label: 'Direct manager', ap: leave.mgrApproval },
     { label: 'Human Resources', ap: leave.hrApproval },
-    { label: 'General manager', ap: leave.gmApproval },
+    { label: 'CFO / Owner', ap: leave.gmApproval },
   ];
   const gap = 2;
   const boxW = (width - gap * 2) / 3;

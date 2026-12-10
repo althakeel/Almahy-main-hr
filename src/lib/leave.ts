@@ -1,10 +1,71 @@
-import type { CountMode, Employee, Leave } from '../types';
+import type { CountMode, Employee, Leave, LeaveStatus } from '../types';
 import { countLeaveDays, returnToWorkDate, todayISO } from './dates';
 
 export function makeLeaveRef(): string {
   const y = todayISO().slice(0, 4);
   const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
   return `LR-${y}-${rand}`;
+}
+
+export type LeaveApprovalStage =
+  | 'manager'
+  | 'hr'
+  | 'owner'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled';
+
+/** Regular staff: Manager → HR → CFO/Owner. Owner/HR requesters skip manager. */
+export function leaveNeedsManager(emp: Employee | undefined, requesterIsOwnerOrHr: boolean): boolean {
+  if (requesterIsOwnerOrHr) return false;
+  return true;
+}
+
+export function leaveApprovalStage(
+  leave: Leave,
+  opts?: { needsManager?: boolean },
+): LeaveApprovalStage {
+  if (leave.status === 'Cancelled') return 'cancelled';
+  const needsMgr = opts?.needsManager !== false;
+  if (
+    leave.mgrApproval?.decision === 'Rejected' ||
+    leave.hrApproval?.decision === 'Rejected' ||
+    leave.gmApproval?.decision === 'Rejected'
+  ) {
+    return 'rejected';
+  }
+  if (needsMgr && leave.mgrApproval?.decision !== 'Approved') return 'manager';
+  if (leave.hrApproval?.decision !== 'Approved') return 'hr';
+  if (leave.gmApproval?.decision !== 'Approved') return 'owner';
+  return 'approved';
+}
+
+export function statusFromLeaveChain(
+  leave: Leave,
+  opts?: { needsManager?: boolean },
+): LeaveStatus {
+  if (leave.status === 'Cancelled') return 'Cancelled';
+  const stage = leaveApprovalStage(leave, opts);
+  if (stage === 'rejected') return 'Rejected';
+  if (stage === 'approved') return 'Approved';
+  return 'Requested';
+}
+
+export function leaveStageLabel(stage: LeaveApprovalStage): string {
+  switch (stage) {
+    case 'manager':
+      return 'Waiting for direct manager';
+    case 'hr':
+      return 'Waiting for HR';
+    case 'owner':
+      return 'Waiting for CFO / Owner';
+    case 'approved':
+      return 'Fully approved';
+    case 'rejected':
+      return 'Rejected';
+    case 'cancelled':
+      return 'Cancelled';
+  }
 }
 
 export function entitlement(emp: Employee, defaultEnt: number): number {
