@@ -272,7 +272,7 @@ export function EmployeesView({
         onClose={() => setEditing(null)}
         footer={
           editing && (
-            <div className="row" style={{ marginTop: '1rem' }}>
+            <div className="row">
               <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
                 {saving ? 'Saving…' : 'Save'}
               </button>

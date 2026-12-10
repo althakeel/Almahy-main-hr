@@ -19,21 +19,26 @@ export function SideSheet({
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
   }, [open, onClose]);
 
   if (!open) return null;
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <aside className="sheet stack" onClick={(e) => e.stopPropagation()} aria-label={title}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>{title}</h2>
-          <button type="button" className="btn" onClick={onClose} aria-label="Close">
+    <div className="sheet-backdrop" onClick={onClose} role="presentation">
+      <aside className="sheet" onClick={(e) => e.stopPropagation()} aria-label={title} role="dialog" aria-modal="true">
+        <header className="sheet-head">
+          <h2 className="sheet-title">{title}</h2>
+          <button type="button" className="btn sheet-close" onClick={onClose} aria-label="Close">
             Close
           </button>
-        </div>
-        {children}
-        {footer}
+        </header>
+        <div className="sheet-body">{children}</div>
+        {footer ? <footer className="sheet-foot">{footer}</footer> : null}
       </aside>
     </div>
   );
