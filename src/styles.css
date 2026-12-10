@@ -397,7 +397,8 @@ a {
   color: var(--ink);
 }
 
-.btn {
+.btn,
+a.btn {
   appearance: none;
   border: 1px solid var(--line);
   background: var(--paper);
@@ -408,6 +409,10 @@ a {
   min-height: 44px;
   font-weight: 700;
   letter-spacing: 0.03em;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition:
     transform 0.15s var(--ease),
     background 0.2s ease,

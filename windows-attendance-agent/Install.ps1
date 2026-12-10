@@ -1,17 +1,36 @@
 ﻿#Requires -Version 5.1
 <#
-  Install Almahy Attendance agent for Windows
-  - Copies files to Program Files (or LocalAppData if not admin)
-  - Registers Startup (current user, or all users when elevated)
-  - Optionally creates a scheduled task at logon with highest privileges
+  Almahy Attendance — proper Windows install
+  - Copies EXE + config to a stable folder
+  - Registers startup (and optional scheduled task)
+  - Starts the agent in the background (hidden)
 #>
 param(
   [switch]$AllUsers,
-  [switch]$ScheduledTask
+  [switch]$ScheduledTask,
+  [switch]$Quiet,
+  [string]$Email = '',
+  [string]$Password = '',
+  [switch]$NoStart
 )
 
 $ErrorActionPreference = 'Stop'
-$Source = Split-Path -Parent $MyInvocation.MyCommand.Path
+Add-Type -AssemblyName System.Windows.Forms | Out-Null
+Add-Type -AssemblyName Microsoft.VisualBasic | Out-Null
+
+if ($PSScriptRoot) {
+  $Source = $PSScriptRoot
+} elseif ($PSCommandPath) {
+  $Source = Split-Path -Parent $PSCommandPath
+} elseif (
+  $null -ne $MyInvocation.MyCommand -and
+  $null -ne $MyInvocation.MyCommand.PSObject.Properties['Path'] -and
+  $MyInvocation.MyCommand.Path
+) {
+  $Source = Split-Path -Parent $MyInvocation.MyCommand.Path
+} else {
+  $Source = (Get-Location).Path
+}
 
 function Test-IsAdmin {
   $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -19,14 +38,28 @@ function Test-IsAdmin {
   return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+function Show-Info([string]$Text, [string]$Title = 'Almahy Attendance') {
+  if ($Quiet) { Write-Host $Text; return }
+  [Windows.Forms.MessageBox]::Show($Text, $Title, 'OK', 'Information') | Out-Null
+}
+
+function Show-Err([string]$Text) {
+  if ($Quiet) { Write-Error $Text; return }
+  [Windows.Forms.MessageBox]::Show($Text, 'Almahy Attendance', 'OK', 'Error') | Out-Null
+}
+
 function Ensure-Admin {
   if (Test-IsAdmin) { return }
-  Write-Host 'Requesting Administrator access…'
-  $args = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-  if ($AllUsers) { $args += ' -AllUsers' }
-  if ($ScheduledTask) { $args += ' -ScheduledTask' }
-  Start-Process powershell.exe -Verb RunAs -ArgumentList $args | Out-Null
-  exit
+  $script = if ($PSCommandPath) { $PSCommandPath } else { Join-Path $Source 'Install.ps1' }
+  $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
+  if ($AllUsers) { $argList += ' -AllUsers' }
+  if ($ScheduledTask) { $argList += ' -ScheduledTask' }
+  if ($Quiet) { $argList += ' -Quiet' }
+  if ($NoStart) { $argList += ' -NoStart' }
+  if ($Email) { $argList += " -Email `"$Email`"" }
+  if ($Password) { $argList += " -Password `"$Password`"" }
+  Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait | Out-Null
+  exit 0
 }
 
 if ($AllUsers -or $ScheduledTask) { Ensure-Admin }
@@ -37,90 +70,154 @@ if ($AllUsers -and -not $IsAdmin) { Ensure-Admin }
 if ($AllUsers -and $IsAdmin) {
   $Dest = Join-Path $env:ProgramFiles 'AlmahyAttendance'
   $RunKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
-  $RunName = 'AlmahyAttendance'
 } else {
   $Dest = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance'
   $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-  $RunName = 'AlmahyAttendance'
   $AllUsers = $false
 }
+$RunName = 'AlmahyAttendance'
 
-Write-Host "Installing to $Dest"
-New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+try {
+  Write-Host "Installing Almahy Attendance → $Dest"
+  New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 
-$files = @(
-  'AlmahyAttendance.ps1',
-  'AlmahyAttendance.exe',
-  'Start-Hidden.vbs',
-  'config.example.json',
-  'Install.ps1',
-  'Uninstall.ps1',
-  'README.md',
-  'Build-Exe.ps1'
-)
-foreach ($f in $files) {
-  $src = Join-Path $Source $f
-  if (Test-Path $src) { Copy-Item $src (Join-Path $Dest $f) -Force }
-}
-
-$cfgDest = Join-Path $Dest 'config.json'
-if (-not (Test-Path $cfgDest)) {
-  Copy-Item (Join-Path $Dest 'config.example.json') $cfgDest -Force
-}
-
-$exe = Join-Path $Dest 'AlmahyAttendance.exe'
-$vbs = Join-Path $Dest 'Start-Hidden.vbs'
-if (Test-Path $exe) {
-  $launchExe = $exe
-  $launchArgs = ''
-  $cmd = "`"$exe`""
-  Write-Host 'Using AlmahyAttendance.exe for startup.'
-} else {
-  $launchExe = 'wscript.exe'
-  $launchArgs = "`"$vbs`""
-  $cmd = "wscript.exe `"$vbs`""
-  Write-Host 'EXE not found — using Start-Hidden.vbs. Run Build-Exe.ps1 to create AlmahyAttendance.exe.'
-}
-
-if ($ScheduledTask -and $IsAdmin) {
-  $taskName = 'AlmahyAttendance'
-  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-  if ($launchArgs) {
-    $action = New-ScheduledTaskAction -Execute $launchExe -Argument $launchArgs
-  } else {
-    $action = New-ScheduledTaskAction -Execute $launchExe
+  $files = @(
+    'AlmahyAttendance.exe',
+    'AlmahyAttendance.ps1',
+    'Start-Hidden.vbs',
+    'config.example.json',
+    'Install.ps1',
+    'Uninstall.ps1',
+    'README.md'
+  )
+  foreach ($f in $files) {
+    $src = Join-Path $Source $f
+    if (Test-Path $src) {
+      Copy-Item $src (Join-Path $Dest $f) -Force
+    }
   }
-  $trigger = New-ScheduledTaskTrigger -AtLogOn
-  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
-  Write-Host "Scheduled task '$taskName' registered (runs at logon, highest privileges)."
-} else {
+
+  $exe = Join-Path $Dest 'AlmahyAttendance.exe'
+  $vbs = Join-Path $Dest 'Start-Hidden.vbs'
+  $cfgDest = Join-Path $Dest 'config.json'
+  $cfgExample = Join-Path $Dest 'config.example.json'
+  $srcCfg = Join-Path $Source 'config.json'
+
+  # Prefer existing source config if already filled for this staff PC
+  if (-not (Test-Path $cfgDest)) {
+    if (Test-Path $srcCfg) {
+      Copy-Item $srcCfg $cfgDest -Force
+    } elseif (Test-Path $cfgExample) {
+      Copy-Item $cfgExample $cfgDest -Force
+    }
+  }
+
+  if (-not (Test-Path $exe) -and -not (Test-Path $vbs)) {
+    throw 'AlmahyAttendance.exe not found. Build it first (Build-Exe.ps1), then install again.'
+  }
+
+  # Load / update config credentials
+  $cfg = Get-Content $cfgDest -Raw | ConvertFrom-Json
+  $needCreds = (
+    -not $cfg.email -or
+    -not $cfg.password -or
+    $cfg.email -match 'example\.com|company\.com' -or
+    $cfg.password -match 'CHANGE_ME|their-desk-password|set-on-first-run'
+  )
+
+  if ($Email) { $cfg.email = $Email.Trim().ToLower() }
+  if ($Password) { $cfg.password = $Password }
+
+  if (($needCreds -or -not $cfg.email -or -not $cfg.password) -and -not $Quiet) {
+    $promptEmail = if ($cfg.email) { $cfg.email } else { '' }
+    $inputEmail = [Microsoft.VisualBasic.Interaction]::InputBox(
+      'Staff login email (same as Staff & Visa Desk):',
+      'Almahy Attendance setup',
+      $promptEmail
+    )
+    if (-not $inputEmail) { throw 'Install cancelled — email is required.' }
+    $inputPass = [Microsoft.VisualBasic.Interaction]::InputBox(
+      'Staff password:',
+      'Almahy Attendance setup',
+      ''
+    )
+    if (-not $inputPass) { throw 'Install cancelled — password is required.' }
+    $cfg.email = $inputEmail.Trim().ToLower()
+    $cfg.password = $inputPass
+  } elseif ($needCreds -and $Quiet -and (-not $Email -or -not $Password)) {
+    throw 'Quiet install needs -Email and -Password when config is not ready.'
+  }
+
+  # Force background employee defaults
+  $cfg | Add-Member mode 'employee' -Force
+  $cfg | Add-Member silent $true -Force
+  $cfg | Add-Member hideTray $true -Force
+  $cfg | Add-Member autoCheckInOnStart $true -Force
+  $cfg | Add-Member autoCheckOutOnExit $true -Force
+  if (-not $cfg.PSObject.Properties['autoCheckOutAt'] -or -not $cfg.autoCheckOutAt) {
+    $cfg | Add-Member autoCheckOutAt '18:15' -Force
+  }
+  if (-not $cfg.projectId) { $cfg | Add-Member projectId 'almahy-hr-systems' -Force }
+
+  ($cfg | ConvertTo-Json -Depth 6) | Set-Content -Path $cfgDest -Encoding UTF8
+
+  # Startup registration
+  if (Test-Path $exe) {
+    $cmd = "`"$exe`""
+    $launchExe = $exe
+    $launchArgs = ''
+  } else {
+    $cmd = "wscript.exe `"$vbs`""
+    $launchExe = 'wscript.exe'
+    $launchArgs = "`"$vbs`""
+  }
+
   New-Item -Path $RunKey -Force | Out-Null
   Set-ItemProperty -Path $RunKey -Name $RunName -Value $cmd
-  Write-Host "Startup entry set: $RunKey\$RunName"
-}
 
-Write-Host ''
-Write-Host 'Next steps:'
-Write-Host "1. Edit $cfgDest — set Firebase apiKey, staff email, password"
-Write-Host '2. Agent will start at next sign-in (or run Start-Hidden.vbs now)'
-Write-Host ''
+  if ($ScheduledTask -and $IsAdmin) {
+    $taskName = 'AlmahyAttendance'
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+    if ($launchArgs) {
+      $action = New-ScheduledTaskAction -Execute $launchExe -Argument $launchArgs
+    } else {
+      $action = New-ScheduledTaskAction -Execute $launchExe
+    }
+    $trigger = New-ScheduledTaskTrigger -AtLogOn
+    $principal = New-ScheduledTaskPrincipal -GroupId 'Users' -RunLevel Highest
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+    Write-Host "Scheduled task '$taskName' registered (runs at logon)."
+  }
 
-$edit = Read-Host 'Open config.json now? (Y/n)'
-if ($edit -ne 'n' -and $edit -ne 'N') {
-  Start-Process notepad.exe $cfgDest
-}
+  Write-Host "Startup set: $RunKey\$RunName"
 
-$runNow = Read-Host 'Start attendance agent now? (Y/n)'
-if ($runNow -ne 'n' -and $runNow -ne 'N') {
-  if (Test-Path $exe) { Start-Process $exe }
-  else { Start-Process wscript.exe -ArgumentList "`"$vbs`"" }
-}
+  # Stop any old instance, then start hidden in background
+  Get-Process -Name 'AlmahyAttendance' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 400
 
-Write-Host 'Done.'
-if ($AllUsers) {
-  Write-Host 'Installed for all users (Administrator).'
-} else {
-  Write-Host 'Installed for current user. Re-run with -AllUsers for machine-wide admin install:'
-  Write-Host '  powershell -ExecutionPolicy Bypass -File Install.ps1 -AllUsers -ScheduledTask'
+  if (-not $NoStart) {
+    if (Test-Path $exe) {
+      Start-Process -FilePath $exe -WorkingDirectory $Dest -WindowStyle Hidden
+    } else {
+      Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" -WorkingDirectory $Dest -WindowStyle Hidden
+    }
+    Write-Host 'Agent started in the background.'
+  }
+
+  $msg = @"
+Almahy Attendance is installed and running in the background.
+
+Folder: $Dest
+Login: $($cfg.email)
+Auto check-in: on Windows login
+Auto check-out: $($cfg.autoCheckOutAt) Dubai + on logoff
+
+Staff do not need to open anything.
+"@
+  Show-Info $msg
+  Write-Host 'Done.'
+  exit 0
+} catch {
+  Show-Err "$_"
+  exit 1
 }

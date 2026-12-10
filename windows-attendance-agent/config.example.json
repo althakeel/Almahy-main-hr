@@ -7,7 +7,7 @@
   "appUrl": "https://almahy-main-hr.vercel.app",
   "mode": "employee",
   "silent": true,
-  "hideTray": false,
+  "hideTray": true,
   "autoCheckInOnStart": true,
   "autoCheckOutOnExit": true,
   "autoCheckOutAt": "18:15",

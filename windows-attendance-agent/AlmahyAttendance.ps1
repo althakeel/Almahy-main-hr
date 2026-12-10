@@ -14,7 +14,24 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Security
 
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Works for .ps1 and PS2EXE .exe (StrictMode: MyCommand.Path may not exist)
+if ($PSScriptRoot) {
+  $ScriptDir = $PSScriptRoot
+} elseif (
+  $null -ne $MyInvocation.MyCommand -and
+  $null -ne $MyInvocation.MyCommand.PSObject.Properties['Path'] -and
+  $MyInvocation.MyCommand.Path
+) {
+  $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+} else {
+  try {
+    $ScriptDir = [System.IO.Path]::GetDirectoryName(
+      [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    )
+  } catch {
+    $ScriptDir = (Get-Location).Path
+  }
+}
 $ConfigPath = Join-Path $ScriptDir 'config.json'
 $TokenPath = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\session.json'
 $StatePath = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\state.json'
@@ -28,6 +45,17 @@ function Write-Log([string]$Msg) {
     Add-Content -Path $LogPath -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
   } catch { }
 }
+
+# Only one background instance
+$script:SingleInstance = $null
+try {
+  $created = $false
+  $script:SingleInstance = New-Object System.Threading.Mutex($true, 'Global\AlmahyAttendanceAgent', [ref]$created)
+  if (-not $created) {
+    Write-Log 'Another Almahy Attendance instance is already running — exiting.'
+    exit 0
+  }
+} catch { }
 
 function Get-DubaiNow {
   try {
@@ -91,7 +119,10 @@ function Read-Config {
   if (-not $cfg.PSObject.Properties['autoCheckInOnStart']) { $cfg | Add-Member autoCheckInOnStart $true -Force }
   if (-not $cfg.PSObject.Properties['autoCheckOutOnExit']) { $cfg | Add-Member autoCheckOutOnExit $true -Force }
   if (-not $cfg.PSObject.Properties['autoCheckOutAt']) { $cfg | Add-Member autoCheckOutAt '18:15' -Force }
-  if (-not $cfg.PSObject.Properties['hideTray']) { $cfg | Add-Member hideTray $false -Force }
+  # Employee installs run fully behind the scenes by default
+  if (-not $cfg.PSObject.Properties['hideTray']) {
+    $cfg | Add-Member hideTray ($cfg.mode -ne 'admin') -Force
+  }
   if (-not $cfg.PSObject.Properties['silent']) { $cfg | Add-Member silent $true -Force }
   return $cfg
 }

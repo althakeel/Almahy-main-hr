@@ -18,6 +18,26 @@ export function AccessView() {
     <div className="stack">
       <p className="page-kicker">Access</p>
       <h2>Staff access</h2>
+
+      <div className="panel stack">
+        <h3>PC attendance app (light)</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Small background app for staff Windows PCs. Install once as Administrator — it auto check-in / check-out
+          with no heavy UI. Punches show as Computer on Attendance.
+        </p>
+        <div className="row">
+          <a className="btn primary" href="/downloads/AlmahyAttendance-Setup.zip" download>
+            Download PC attendance app
+          </a>
+        </div>
+        <ol className="muted" style={{ margin: 0, paddingLeft: '1.2rem' }}>
+          <li>Download and unzip on the staff PC</li>
+          <li>Right-click <strong>Install-Admin.bat</strong> → Run as administrator</li>
+          <li>Enter that staff member&apos;s desk email + password</li>
+          <li>Done — it runs hidden at every Windows login</li>
+        </ol>
+      </div>
+
       <InviteStaffPanel />
       <div className="table-wrap">
         <table className="data">

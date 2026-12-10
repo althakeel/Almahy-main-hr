@@ -4,7 +4,7 @@
   Requires: PowerShell 5.1+, internet once for PS2EXE module.
 #>
 $ErrorActionPreference = 'Stop'
-$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 
 Write-Host 'Installing / updating PS2EXE (CurrentUser)…'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

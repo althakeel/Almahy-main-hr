@@ -9,7 +9,8 @@
     "start": "next start",
     "import:sheet": "tsx scripts/import-sheet.ts",
     "sync:sheet": "tsx scripts/sync-sheet.ts && tsx scripts/build-cache.ts",
-    "seed:owner": "tsx scripts/seed-owner.ts"
+    "seed:owner": "tsx scripts/seed-owner.ts",
+    "pack:agent": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-attendance-agent.ps1"
   },
   "dependencies": {
     "date-fns": "^4.4.0",
