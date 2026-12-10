@@ -49,7 +49,15 @@ export function SideSheet({
           </button>
         </header>
         <div className="sheet-body" tabIndex={0}>
-          {children}
+          {children ?? (
+            <div className="empty-state" role="status">
+              <div className="empty-mark" aria-hidden>
+                A
+              </div>
+              <h3>No details</h3>
+              <p>Nothing to show for this record. Close and try another staff member.</p>
+            </div>
+          )}
         </div>
         {footer ? <footer className="sheet-foot">{footer}</footer> : null}
       </aside>

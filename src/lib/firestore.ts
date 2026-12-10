@@ -213,7 +213,7 @@ export function listenUsers(cb: (rows: UserProfile[]) => void): Unsubscribe {
 }
 
 export function listenAudit(cb: (rows: AuditEntry[]) => void): Unsubscribe {
-  const q = query(collection(db, 'audit'), orderBy('at', 'desc'), limit(300));
+  const q = query(collection(db, 'audit'), orderBy('at', 'desc'), limit(80));
   return onSnapshot(
     q,
     (snap) => {
@@ -384,6 +384,29 @@ export async function linkEmployeeLogin(empCode: string, uid: string, by: string
     }
   }
   await updateDoc(doc(db, 'employees', empCode), { uid, updatedAt: nowISO(), updatedBy: by });
+
+  // Keep staff portal name in sync with the linked employee (fixes wrong name after re-link)
+  try {
+    const empSnap = await getDoc(doc(db, 'employees', empCode));
+    const emp = empSnap.exists() ? (empSnap.data() as Employee) : null;
+    await setDoc(
+      doc(db, 'portal', uid),
+      {
+        sum: {
+          emp: empCode,
+          code: empCode,
+          name: emp?.name || empName,
+          title: emp?.title || '',
+          company: emp?.work || '',
+        },
+        updatedAt: nowISO(),
+      },
+      { merge: true },
+    );
+  } catch (e) {
+    console.warn('portal sum after link', e);
+  }
+
   await writeAudit({
     by,
     action: 'link login',
@@ -505,17 +528,31 @@ export async function correctAttendance(
 
 export async function listAllStaffRequests(): Promise<{ uid: string; empName: string; empId?: string; req: StaffRequest }[]> {
   const users = await getDocs(collection(db, 'users'));
+  const candidates = users.docs.filter((u) => {
+    const role = (u.data() as UserProfile).role;
+    return role === 'employee' || role === 'hr';
+  });
   const out: { uid: string; empName: string; empId?: string; req: StaffRequest }[] = [];
-  for (const u of users.docs) {
-    const uid = u.id;
-    const reqs = await getDocs(collection(db, 'portal', uid, 'req'));
-    const profile = u.data() as UserProfile;
-    for (const r of reqs.docs) {
-      const req = { id: r.id, ...(r.data() as StaffRequest) };
-      if (req.status === 'Submitted' || req.status === 'In review') {
-        out.push({ uid, empName: profile.displayName || profile.email, empId: undefined, req });
-      }
-    }
+  // Parallel reads (bounded) — much faster than sequential per-user queries
+  const chunk = 8;
+  for (let i = 0; i < candidates.length; i += chunk) {
+    const slice = candidates.slice(i, i + chunk);
+    const parts = await Promise.all(
+      slice.map(async (u) => {
+        const uid = u.id;
+        const profile = u.data() as UserProfile;
+        const reqs = await getDocs(collection(db, 'portal', uid, 'req'));
+        const rows: { uid: string; empName: string; empId?: string; req: StaffRequest }[] = [];
+        for (const r of reqs.docs) {
+          const req = { id: r.id, ...(r.data() as StaffRequest) };
+          if (req.status === 'Submitted' || req.status === 'In review') {
+            rows.push({ uid, empName: profile.displayName || profile.email, empId: undefined, req });
+          }
+        }
+        return rows;
+      }),
+    );
+    for (const rows of parts) out.push(...rows);
   }
   return out;
 }

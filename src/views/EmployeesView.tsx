@@ -223,72 +223,136 @@ export function EmployeesView({
         </button>
       </div>
 
-      <div className="table-wrap collapse-mobile">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Status</th>
-              <th>Working at</th>
-              <th>Visa on</th>
-              <th>Visa expiry</th>
-              <th>Days</th>
-              <th>Visa</th>
-              <th>Passport</th>
-              <th>Salary</th>
-              <th>Paid via</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((e) => {
-              const vs = visaStatus(e, config.th);
-              return (
-                <tr key={e.code}>
-                  <td>{e.code}</td>
-                  <td>
-                    <button type="button" className="linkish" onClick={() => { setEditing({ ...e }); setIsNew(false); }}>
-                      {e.name}
-                    </button>
-                    {onLeaveToday(e.code) && <span className="pill pill-blue" style={{ marginLeft: 6 }}>On leave</span>}
-                  </td>
-                  <td>{e.cat}</td>
-                  <td>{e.work}</td>
-                  <td>{e.spons}</td>
-                  <td>{e.vtype === 'Visit Visa' ? e.visit : e.vexp}</td>
-                  <td>{/* days filled visually via pill */}</td>
-                  <td>
-                    <span className={`pill ${statusColor(vs)}`}>{vs}</span>
-                  </td>
-                  <td className={e.pexp && e.pexp <= todayISO() ? 'warn' : ''}>{e.pexp}</td>
-                  <td>
-                    {e.sal != null ? `${e.sal} ${e.cur || 'AED'}` : ''}
-                  </td>
-                  <td>{e.exch || e.method}</td>
+      {rows.length === 0 ? (
+        <div className="empty-state" role="status">
+          <div className="empty-mark" aria-hidden>
+            A
+          </div>
+          <h3>No staff to show</h3>
+          <p>
+            {employees.length === 0
+              ? 'The register is empty. Import the Google Sheet in Settings, or add an employee.'
+              : 'Nothing matches this search or filter. Clear filters to see everyone again.'}
+          </p>
+          <div className="row">
+            {(q || company || visaFilter || status !== 'Current' || showArchived) && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setQ('');
+                  setCompany('');
+                  setVisaFilter('');
+                  setStatus('Current');
+                  setShowArchived(false);
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setEditing(emptyEmp());
+                setIsNew(true);
+                setErr(null);
+              }}
+            >
+              + Add employee
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="table-wrap collapse-mobile">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th>Working at</th>
+                  <th>Visa on</th>
+                  <th>Visa expiry</th>
+                  <th>Days</th>
+                  <th>Visa</th>
+                  <th>Passport</th>
+                  <th>Salary</th>
+                  <th>Paid via</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div className="mobile-cards">
-        {rows.map((e) => (
-          <button
-            key={e.code}
-            type="button"
-            className="mobile-card"
-            style={{ textAlign: 'left' }}
-            onClick={() => { setEditing({ ...e }); setIsNew(false); }}
-          >
-            <strong>{e.name}</strong>
-            <div className="muted">{e.code} · {e.cat}</div>
-          </button>
-        ))}
-      </div>
+              </thead>
+              <tbody>
+                {rows.map((e) => {
+                  const vs = visaStatus(e, config.th);
+                  return (
+                    <tr key={e.code}>
+                      <td>{e.code}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="linkish"
+                          onClick={() => {
+                            setEditing({ ...e });
+                            setIsNew(false);
+                          }}
+                        >
+                          {e.name}
+                        </button>
+                        {onLeaveToday(e.code) && (
+                          <span className="pill pill-blue" style={{ marginLeft: 6 }}>
+                            On leave
+                          </span>
+                        )}
+                      </td>
+                      <td>{e.cat}</td>
+                      <td>{e.work}</td>
+                      <td>{e.spons}</td>
+                      <td>{e.vtype === 'Visit Visa' ? e.visit : e.vexp}</td>
+                      <td>{/* days filled visually via pill */}</td>
+                      <td>
+                        <span className={`pill ${statusColor(vs)}`}>{vs}</span>
+                      </td>
+                      <td className={e.pexp && e.pexp <= todayISO() ? 'warn' : ''}>{e.pexp}</td>
+                      <td>{e.sal != null ? `${e.sal} ${e.cur || 'AED'}` : ''}</td>
+                      <td>{e.exch || e.method}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="mobile-cards">
+            {rows.map((e) => (
+              <button
+                key={e.code}
+                type="button"
+                className="mobile-card"
+                style={{ textAlign: 'left' }}
+                onClick={() => {
+                  setEditing({ ...e });
+                  setIsNew(false);
+                }}
+              >
+                <strong>{e.name}</strong>
+                <div className="muted">
+                  {e.code} · {e.cat}
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <SideSheet
         open={!!editing}
-        title={isNew ? 'Add employee' : editing?.name || 'Employee'}
+        title={
+          isNew
+            ? 'Add employee'
+            : editing
+              ? `${editing.code ? `${editing.code} · ` : ''}${editing.name || 'Employee'}`
+              : 'Employee'
+        }
         onClose={() => setEditing(null)}
         footer={
           editing && (

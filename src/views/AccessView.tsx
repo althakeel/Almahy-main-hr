@@ -23,7 +23,8 @@ export function AccessView() {
         <table className="data">
           <thead>
             <tr>
-              <th>Login</th>
+              <th>Staff name</th>
+              <th>Login email</th>
               <th>First opened</th>
               <th>Last seen</th>
               <th>Role</th>
@@ -37,8 +38,18 @@ export function AccessView() {
               return (
                 <tr key={u.uid}>
                   <td>
-                    <div>{u.displayName}</div>
-                    <div className="muted">{u.email}</div>
+                    {linked ? (
+                      <>
+                        <strong>{linked.name}</strong>
+                        <div className="muted">{linked.code}</div>
+                      </>
+                    ) : (
+                      <span className="muted">Not linked yet</span>
+                    )}
+                  </td>
+                  <td>
+                    <div>{u.email}</div>
+                    {u.displayName ? <div className="muted">Google: {u.displayName}</div> : null}
                   </td>
                   <td>{u.createdAt?.slice(0, 10)}</td>
                   <td>{(u as { seenAt?: string }).seenAt?.slice(0, 19) || '—'}</td>

@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -87,6 +88,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [dataSource, setDataSource] = useState<DataState['dataSource']>('empty');
   const [sheetSyncNote, setSheetSyncNote] = useState<string | null>(null);
+  const employeesRef = useRef(employees);
+  employeesRef.current = employees;
 
   useEffect(() => {
     // Instant UI from last Google Sheet import in this browser
@@ -117,6 +120,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    // Show UI immediately — listeners fill in behind
+    setReady(true);
+
     const unsubs = [
       listenEmployees((rows) => {
         if (rows.length) {
@@ -142,11 +148,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
       }),
       listenUsers(setUsers),
-      listenAudit(setAudit),
       listenConfig(setConfig),
     ];
-    setReady(true);
-    return () => unsubs.forEach((u) => u());
+
+    // Audit is heavy and only needed on Activity — delay attach
+    let unsubAudit: (() => void) | undefined;
+    const auditTimer = window.setTimeout(() => {
+      unsubAudit = listenAudit(setAudit);
+    }, 4000);
+
+    return () => {
+      window.clearTimeout(auditTimer);
+      unsubs.forEach((u) => u());
+      unsubAudit?.();
+    };
   }, [canEditHr]);
 
   // Owner: keep a full copy in Firebase (sheet stays source of truth for refresh)
@@ -194,11 +209,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (!canEditHr) return;
     try {
       const rows = await listAllStaffRequests();
-      const mapped = rows.map((r) => {
-        const emp = employees.find((e) => e.uid === r.uid);
-        return { ...r, empId: emp?.code, empName: emp?.name || r.empName };
-      });
-      setStaffReqs(mapped);
+      const emps = employeesRef.current;
+      setStaffReqs(
+        rows.map((r) => {
+          const emp = emps.find((e) => e.uid === r.uid);
+          return { ...r, empId: emp?.code, empName: emp?.name || r.empName };
+        }),
+      );
     } catch {
       /* ignore */
     }
@@ -206,36 +223,83 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!canEditHr) return;
-    void refreshStaffReqs();
-    const t = setInterval(() => void refreshStaffReqs(), 60000);
-    return () => clearInterval(t);
-  }, [canEditHr, employees]);
+    const start = window.setTimeout(() => void refreshStaffReqs(), 1500);
+    const t = window.setInterval(() => void refreshStaffReqs(), 120000);
+    return () => {
+      window.clearTimeout(start);
+      window.clearInterval(t);
+    };
+    // intentionally not depending on employees — avoids request storms
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canEditHr]);
 
+  // Portal sums for linked staff — throttled + skip unchanged (was flooding Firestore)
   useEffect(() => {
     if (!canEditHr) return;
     const year = Number(todayISO().slice(0, 4));
-    const t = setTimeout(() => {
-      for (const emp of employees) {
-        if (!emp.uid || emp.archived) continue;
-        const bal = yearBalance(emp, leaves, config.leaveEnt, year);
-        const recent = leaves
-          .filter((l) => l.emp === emp.code && l.start?.startsWith(String(year)))
-          .sort((a, b) => (a.start < b.start ? 1 : -1))
-          .slice(0, 12);
-        void savePortalSum(emp.uid, {
-          emp: emp.code,
-          name: emp.name,
-          code: emp.code,
-          title: emp.title,
-          company: emp.work,
-          countingMode: config.leaveCount,
-          balance: bal,
-          leaves: recent,
-        }).catch(() => undefined);
-      }
-    }, 2500);
-    return () => clearTimeout(t);
-  }, [employees, leaves, config, canEditHr]);
+    const linked = employees.filter((e) => e.uid && !e.archived);
+    if (!linked.length) return;
+
+    const t = window.setTimeout(() => {
+      void (async () => {
+        const key = 'almahy-portal-fp';
+        let prev: Record<string, string> = {};
+        try {
+          prev = JSON.parse(sessionStorage.getItem(key) || '{}') as Record<string, string>;
+        } catch {
+          prev = {};
+        }
+        const next = { ...prev };
+        const jobs: (() => Promise<void>)[] = [];
+
+        for (const emp of linked) {
+          if (!emp.uid) continue;
+          const bal = yearBalance(emp, leaves, config.leaveEnt, year);
+          const recent = leaves
+            .filter((l) => l.emp === emp.code && l.start?.startsWith(String(year)))
+            .sort((a, b) => (a.start < b.start ? 1 : -1))
+            .slice(0, 8);
+          const fp = `${emp.name}|${emp.title}|${emp.work}|${bal.left}|${bal.taken}|${bal.pend}|${recent.map((l) => l.ref).join(',')}`;
+          if (prev[emp.uid] === fp) continue;
+          const uid = emp.uid;
+          jobs.push(async () => {
+            await savePortalSum(uid, {
+              emp: emp.code,
+              name: emp.name,
+              code: emp.code,
+              title: emp.title,
+              company: emp.work,
+              countingMode: config.leaveCount,
+              balance: bal,
+              leaves: recent,
+            });
+            next[uid] = fp;
+          });
+        }
+
+        // Max 4 concurrent writes
+        let i = 0;
+        const workers = Array.from({ length: Math.min(4, jobs.length) }, async () => {
+          while (i < jobs.length) {
+            const job = jobs[i++];
+            try {
+              await job();
+            } catch {
+              /* ignore */
+            }
+          }
+        });
+        await Promise.all(workers);
+        try {
+          sessionStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+      })();
+    }, 8000);
+
+    return () => window.clearTimeout(t);
+  }, [employees, leaves, config.leaveEnt, config.leaveCount, canEditHr]);
 
   const value = useMemo(
     () => ({
