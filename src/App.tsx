@@ -120,8 +120,8 @@ function Shell() {
     return (
       <div className="center-screen center-screen--aurora">
         <GateBg />
-        <div className="gate-card gate-card--slim stack" style={{ textAlign: 'center' }}>
-          <BrandLogo size="lg" />
+        <div className="gate-card gate-card--login gate-card--slim stack" style={{ textAlign: 'center' }}>
+          <BrandLogo size="md" />
           <h1 className="display gate-title">Staff & Visa Desk</h1>
           <p className="lead">{error || 'Connecting…'}</p>
           <button type="button" className="btn primary" onClick={() => window.location.reload()}>
@@ -152,9 +152,9 @@ function Shell() {
     return (
       <div className="center-screen center-screen--aurora">
         <GateBg />
-        <div className="gate-card stack">
+        <div className="gate-card gate-card--login stack">
           <div className="brand-lockup brand-lockup--logo">
-            <BrandLogo size="lg" />
+            <BrandLogo size="md" />
             <div>
               <p className="page-kicker page-kicker--on-light">Al Mahy Legal Service</p>
               <h1 key={authMode} className="gate-title gate-title--swap">
@@ -582,9 +582,9 @@ function NoAccessScreen({
   return (
     <div className="center-screen center-screen--aurora">
       <GateBg />
-      <div className="gate-card stack">
+      <div className="gate-card gate-card--login stack">
         <div className="brand-lockup brand-lockup--logo">
-          <BrandLogo size="lg" />
+          <BrandLogo size="md" />
           <div>
             <p className="page-kicker page-kicker--on-light">Al Mahy Legal Service</p>
             <h1 className="gate-title">Access pending</h1>

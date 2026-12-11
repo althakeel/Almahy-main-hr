@@ -85,7 +85,18 @@ export function AccessView() {
           sentBy: profile?.displayName || profile?.email || user?.email || 'HR',
         }),
       });
-      const data = (await res.json()) as PwApi;
+      const raw = await res.text();
+      let data: PwApi = {};
+      try {
+        data = JSON.parse(raw) as PwApi;
+      } catch {
+        setPwErr(
+          res.status === 404
+            ? 'Password API not on this deploy yet — wait for Vercel, or add FIREBASE_SERVICE_ACCOUNT_JSON.'
+            : `Password API returned HTML (${res.status}). Add FIREBASE_SERVICE_ACCOUNT_JSON on Vercel and redeploy.`,
+        );
+        return;
+      }
       if (!res.ok || !data.ok) {
         setPwErr(data.error || 'Could not set password');
         return;
