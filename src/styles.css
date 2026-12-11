@@ -1447,8 +1447,7 @@ label .sheet-field-empty {
   width: min(380px, 100%);
   padding: 1.25rem 1.35rem 1.15rem;
   border-radius: 16px;
-  max-height: min(92vh, 720px);
-  overflow-y: auto;
+  overflow: visible;
 }
 
 .gate-card--login .brand-lockup--logo {
@@ -1540,15 +1539,16 @@ label .sheet-field-empty {
 }
 
 .gate-title--swap {
-  animation: authTitleIn 0.4s var(--ease) both;
+  animation: authTitleIn 0.4s var(--ease);
 }
 
 .gate-lead--swap {
-  animation: authLeadIn 0.45s var(--ease) 0.04s both;
+  animation: authLeadIn 0.45s var(--ease) 0.04s;
 }
 
 .auth-panel {
-  animation: authPanelIn 0.42s var(--ease) both;
+  opacity: 1;
+  animation: authPanelIn 0.42s var(--ease);
 }
 
 .auth-panel--register {
@@ -1560,7 +1560,8 @@ label .sheet-field-empty {
 }
 
 .auth-stagger {
-  animation: authStaggerIn 0.4s var(--ease) both;
+  opacity: 1;
+  animation: authStaggerIn 0.4s var(--ease);
 }
 
 .auth-panel .auth-stagger:nth-child(1) { animation-delay: 0.05s; }

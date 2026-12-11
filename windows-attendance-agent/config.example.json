@@ -4,7 +4,7 @@
   "authDomain": "almahy-hr-systems.firebaseapp.com",
   "email": "staff@company.com",
   "password": "their-desk-password",
-  "appUrl": "https://almahy-main-hr.vercel.app",
+  "appUrl": "https://office.almahy.com",
   "mode": "employee",
   "silent": true,
   "hideTray": true,

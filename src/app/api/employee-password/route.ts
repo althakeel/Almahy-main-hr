@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
-import { setEmployeePassword } from '../../../lib/adminAuth';
 
 export const runtime = 'nodejs';
 
@@ -25,6 +24,10 @@ function fallbackLinks(email: string, subject: string, text: string) {
     mailto: `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`,
     gmail: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`,
   };
+}
+
+function jsonError(error: string, status = 400) {
+  return NextResponse.json({ ok: false, error }, { status });
 }
 
 async function sendViaSmtp(opts: {
@@ -70,12 +73,20 @@ async function sendViaSmtp(opts: {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as Body;
+    let body: Body;
+    try {
+      body = (await req.json()) as Body;
+    } catch {
+      return jsonError('Invalid JSON body');
+    }
+
     const email = (body.email || '').trim().toLowerCase();
     const password = (body.password || '').trim();
+
+    const { setEmployeePassword } = await import('../../../lib/adminAuth');
     const result = await setEmployeePassword(email, password);
     if (!result.ok) {
-      return NextResponse.json({ ok: false, error: result.error }, { status: 400 });
+      return jsonError(result.error, 400);
     }
 
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
@@ -143,9 +154,6 @@ export async function POST(req: Request) {
       ...(!emailed && body.sendEmail !== false ? links : {}),
     });
   } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: e instanceof Error ? e.message : 'Password API failed' },
-      { status: 500 },
-    );
+    return jsonError(e instanceof Error ? e.message : 'Password API failed', 500);
   }
 }
