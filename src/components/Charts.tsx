@@ -127,7 +127,7 @@ export function BarChart({
   );
 }
 
-/** Ranked headcount rows — coral leaderboard style */
+/** Ranked headcount — one clean row style for every company */
 export function RankChart({
   items,
   valueFormat,
@@ -142,28 +142,24 @@ export function RankChart({
 
   return (
     <div className="chart-rank">
-      {items.map((item, i) => {
-        const pct = Math.max(8, (item.value / max) * 100);
+      {items.map((item) => {
+        const pct = Math.max(4, (item.value / max) * 100);
         const share = Math.round((item.value / sum) * 100);
         return (
           <div key={item.label} className="chart-rank-row" title={`${item.label}: ${fmt(item.value)}`}>
-            <span className={`chart-rank-n ${i < 3 ? 'top' : ''}`}>{i + 1}</span>
-            <div className="chart-rank-body">
-              <div className="chart-rank-meta">
+            <span className="chart-rank-swatch" style={{ background: item.color }} aria-hidden />
+            <div className="chart-rank-main">
+              <div className="chart-rank-top">
                 <span className="chart-rank-label">{item.label}</span>
-                <span className="chart-rank-share">{share}%</span>
+                <span className="chart-rank-nums">
+                  <span className="chart-rank-share">{share}%</span>
+                  <strong className="chart-rank-val">{fmt(item.value)}</strong>
+                </span>
               </div>
               <div className="chart-rank-track">
-                <div
-                  className="chart-rank-fill"
-                  style={{
-                    width: `${pct}%`,
-                    background: `linear-gradient(90deg, ${item.color} 0%, color-mix(in srgb, ${item.color} 55%, #d4a45a) 100%)`,
-                  }}
-                />
+                <div className="chart-rank-fill" style={{ width: `${pct}%`, background: item.color }} />
               </div>
             </div>
-            <strong className="chart-rank-val">{fmt(item.value)}</strong>
           </div>
         );
       })}

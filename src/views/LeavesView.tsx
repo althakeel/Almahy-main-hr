@@ -35,7 +35,15 @@ const blank = (empCode = '', empName = ''): Leave => ({
 
 type ApprovalKey = 'mgrApproval' | 'hrApproval' | 'gmApproval';
 
-export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
+export function LeavesView({
+  presetEmp,
+  focusNotif,
+  onFocusHandled,
+}: {
+  presetEmp?: string | null;
+  focusNotif?: { empCode?: string; empName?: string; reqId?: string } | null;
+  onFocusHandled?: () => void;
+}) {
   const { user, profile, isOwner, canEditHr } = useAuth();
   const { employees, leaves, config, staffReqs, refreshStaffReqs } = useData();
   const [q, setQ] = useState('');
@@ -46,6 +54,7 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [warn, setWarn] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [highlightReqId, setHighlightReqId] = useState<string | null>(null);
 
   useEffect(() => {
     if (presetEmp) {
@@ -60,6 +69,16 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
       }
     }
   }, [presetEmp, employees, config.leaveCount]);
+
+  useEffect(() => {
+    if (!focusNotif) return;
+    // Notification click → only fill Leaves search
+    if (focusNotif.empName) setQ(focusNotif.empName);
+    else if (focusNotif.empCode) setQ(focusNotif.empCode);
+    setHighlightReqId(focusNotif.reqId || null);
+    onFocusHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNotif]);
 
   const today = todayISO();
   const onLeaveToday = leaves.filter(
@@ -357,13 +376,20 @@ export function LeavesView({ presetEmp }: { presetEmp?: string | null }) {
         </div>
       )}
 
-      {staffReqs.filter((s) => s.req.status === 'Submitted').length > 0 && (
+      {staffReqs.filter((s) => s.req.status === 'Submitted' || s.req.status === 'In review').length > 0 && (
         <div className="panel stack">
-          <h3>Requests from staff ({staffReqs.filter((s) => s.req.status === 'Submitted').length})</h3>
+          <h3>
+            Requests from staff (
+            {staffReqs.filter((s) => s.req.status === 'Submitted' || s.req.status === 'In review').length})
+          </h3>
           {staffReqs
-            .filter((s) => s.req.status === 'Submitted')
+            .filter((s) => s.req.status === 'Submitted' || s.req.status === 'In review')
             .map((s) => (
-              <div key={s.req.id} className="row" style={{ justifyContent: 'space-between' }}>
+              <div
+                key={s.req.id}
+                className={`row leave-req-row ${highlightReqId === s.req.id ? 'leave-req-row--focus' : ''}`}
+                style={{ justifyContent: 'space-between' }}
+              >
                 <div>
                   <strong>{s.empName}</strong> · {s.req.type} · {s.req.start}–{s.req.end} ({s.req.days}d)
                   <div className="muted">{s.req.reason}</div>

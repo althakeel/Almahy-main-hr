@@ -2,12 +2,16 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Staff & Visa Desk',
+  title: 'Staff & Visa Desk · Al Mahy Legal Service',
   description: 'HR staff register, visas, leave and attendance',
+  icons: {
+    icon: '/almahy-logo.png',
+    apple: '/almahy-logo.png',
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#e65747',
+  themeColor: '#fff8f0',
   width: 'device-width',
   initialScale: 1,
 };

@@ -360,21 +360,33 @@ export function EmployeesView({
                     >
                       <td>{e.code}</td>
                       <td>
-                        <button
-                          type="button"
-                          className="linkish"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            openEmployee(e, false);
-                          }}
-                        >
-                          {e.name}
-                        </button>
-                        {onLeaveToday(e.code) && (
-                          <span className="pill pill-blue" style={{ marginLeft: 6 }}>
-                            On leave
-                          </span>
-                        )}
+                        <div className="emp-photo-cell">
+                          {e.photoURL ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={e.photoURL} alt="" className="emp-photo-thumb" />
+                          ) : (
+                            <span className="emp-photo-thumb emp-photo-thumb--empty" aria-hidden>
+                              {(e.name || '?').slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <div>
+                            <button
+                              type="button"
+                              className="linkish"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                openEmployee(e, false);
+                              }}
+                            >
+                              {e.name}
+                            </button>
+                            {onLeaveToday(e.code) && (
+                              <span className="pill pill-blue" style={{ marginLeft: 6 }}>
+                                On leave
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </td>
                       <td>{e.cat}</td>
                       <td>{e.work || <span className="muted">No info</span>}</td>

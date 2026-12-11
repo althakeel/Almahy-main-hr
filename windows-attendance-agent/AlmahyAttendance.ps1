@@ -1,11 +1,14 @@
 ﻿#Requires -Version 5.1
 <#
   Almahy Staff Attendance — lightweight hidden Windows agent
+  Install once → enter desk email/password once → runs until uninstall.
   Employee mode (default):
     - No windows / no balloons
     - Tiny tray icon (or fully hidden)
-    - Auto check-in at login
-    - Auto check-out at office end time + on PC logoff/shutdown
+    - Laptop / Windows unlock or open  → check-in (sign in)
+    - Laptop lock / sleep / close / logoff → check-out (sign out)
+    - Same day return after check-out → clear out (back from break), keep first in
+    - Optional office end-time check-out
   Admin mode: full tray menu for IT testing
 #>
 Set-StrictMode -Version Latest
@@ -119,6 +122,8 @@ function Read-Config {
   if (-not $cfg.PSObject.Properties['autoCheckInOnStart']) { $cfg | Add-Member autoCheckInOnStart $true -Force }
   if (-not $cfg.PSObject.Properties['autoCheckOutOnExit']) { $cfg | Add-Member autoCheckOutOnExit $true -Force }
   if (-not $cfg.PSObject.Properties['autoCheckOutAt']) { $cfg | Add-Member autoCheckOutAt '18:15' -Force }
+  if (-not $cfg.PSObject.Properties['sessionFollowLaptop']) { $cfg | Add-Member sessionFollowLaptop $true -Force }
+  if (-not $cfg.PSObject.Properties['resumeAfterBreak']) { $cfg | Add-Member resumeAfterBreak $true -Force }
   # Employee installs run fully behind the scenes by default
   if (-not $cfg.PSObject.Properties['hideTray']) {
     $cfg | Add-Member hideTray ($cfg.mode -ne 'admin') -Force
@@ -220,17 +225,67 @@ function Get-DayPunch($Doc, $Dd) {
   return @{ In = $in; Out = $out; Source = $src }
 }
 
+function Get-PcRawFields($Doc, [string]$Dd) {
+  if (-not $Doc -or -not $Doc.fields -or -not $Doc.fields.days) { return $null }
+  $days = $Doc.fields.days.mapValue.fields
+  if (-not $days -or -not $days.$Dd) { return $null }
+  $day = $days.$Dd.mapValue.fields
+  if (-not $day -or -not $day.pc) { return $null }
+  return $day.pc.mapValue.fields
+}
+
 function Set-PcPunch($Cfg, $Session, $Kind) {
   $t = Get-TodayParts
   $doc = Get-AttDoc $Cfg $Session $t.Ym
   $punch = Get-DayPunch $doc $t.Dd
+  $raw = Get-PcRawFields $doc $t.Dd
+  $prevIn = if ($raw -and $raw.in) { $raw.in.stringValue } elseif ($punch.In) { $punch.In } else { $null }
+  $prevInAt = if ($raw -and $raw.inAt) { $raw.inAt.stringValue } else { $null }
 
-  if ($Kind -eq 'in' -and $punch.In) {
-    return @{ Ok = $true; Message = "Already checked in at $($punch.In)"; Punch = $punch; Skipped = $true }
+  if ($Kind -eq 'in') {
+    if ($prevIn -and $punch.Out -and [bool]$Cfg.resumeAfterBreak) {
+      $Kind = 'resume'
+    } elseif ($prevIn -and -not $punch.Out) {
+      return @{ Ok = $true; Message = "Already signed in at $prevIn"; Punch = $punch; Skipped = $true }
+    } elseif ($prevIn -and $punch.Out -and -not [bool]$Cfg.resumeAfterBreak) {
+      return @{ Ok = $true; Message = "Already checked out at $($punch.Out) (break resume off)"; Punch = $punch; Skipped = $true }
+    }
   }
   if ($Kind -eq 'out') {
-    if (-not $punch.In) { return @{ Ok = $false; Message = 'No check-in today'; Punch = $punch; Skipped = $true } }
-    if ($punch.Out) { return @{ Ok = $true; Message = "Already checked out at $($punch.Out)"; Punch = $punch; Skipped = $true } }
+    if (-not $prevIn) { return @{ Ok = $false; Message = 'No check-in today'; Punch = $punch; Skipped = $true } }
+    if ($punch.Out) { return @{ Ok = $true; Message = "Already signed out at $($punch.Out)"; Punch = $punch; Skipped = $true } }
+  }
+  if ($Kind -eq 'resume') {
+    if (-not $prevIn) { return @{ Ok = $false; Message = 'No check-in today'; Punch = $punch; Skipped = $true } }
+    if (-not $punch.Out) { return @{ Ok = $true; Message = "Already signed in at $prevIn"; Punch = $punch; Skipped = $true } }
+  }
+
+  $pcFields = @{
+    host = @{ stringValue = $env:COMPUTERNAME }
+    user = @{ stringValue = $env:USERNAME }
+  }
+
+  if ($Kind -eq 'in') {
+    $pcFields.in = @{ stringValue = $t.Hm }
+    $pcFields.inAt = @{ stringValue = $t.Iso }
+  } elseif ($Kind -eq 'out') {
+    $pcFields.in = @{ stringValue = $prevIn }
+    if ($prevInAt) { $pcFields.inAt = @{ stringValue = $prevInAt } }
+    $pcFields.out = @{ stringValue = $t.Hm }
+    $pcFields.outAt = @{ stringValue = $t.Iso }
+  } else {
+    # resume from break — keep first in, clear out
+    $pcFields.in = @{ stringValue = $prevIn }
+    if ($prevInAt) { $pcFields.inAt = @{ stringValue = $prevInAt } }
+    $pcFields.breakReturn = @{ stringValue = $t.Hm }
+    $pcFields.breakReturnAt = @{ stringValue = $t.Iso }
+    $st = Read-State
+    $breaks = @()
+    if ($st.breaks -and $st.breaks."$($t.Date)") { $breaks = @($st.breaks."$($t.Date)") }
+    $breaks += "out $($punch.Out) → back $($t.Hm)"
+    if (-not $st.breaks) { $st | Add-Member breaks (@{}) -Force }
+    $st.breaks | Add-Member -NotePropertyName $t.Date -NotePropertyValue $breaks -Force
+    Write-State $st
   }
 
   $fields = @{
@@ -242,7 +297,7 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
               fields = @{
                 pc = @{
                   mapValue = @{
-                    fields = @{}
+                    fields = $pcFields
                   }
                 }
               }
@@ -250,25 +305,6 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
           }
         }
       }
-    }
-  }
-
-  if ($Kind -eq 'in') {
-    $fields.days.mapValue.fields."$($t.Dd)".mapValue.fields.pc.mapValue.fields = @{
-      in   = @{ stringValue = $t.Hm }
-      inAt = @{ stringValue = $t.Iso }
-      host = @{ stringValue = $env:COMPUTERNAME }
-      user = @{ stringValue = $env:USERNAME }
-    }
-  } else {
-    $fields.days.mapValue.fields."$($t.Dd)".mapValue.fields.pc.mapValue.fields = @{
-      out   = @{ stringValue = $t.Hm }
-      outAt = @{ stringValue = $t.Iso }
-      host  = @{ stringValue = $env:COMPUTERNAME }
-      user  = @{ stringValue = $env:USERNAME }
-    }
-    if ($punch.In) {
-      $fields.days.mapValue.fields."$($t.Dd)".mapValue.fields.pc.mapValue.fields.in = @{ stringValue = $punch.In }
     }
   }
 
@@ -280,9 +316,15 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
 
   $doc2 = Get-AttDoc $Cfg $Session $t.Ym
   $punch2 = Get-DayPunch $doc2 $t.Dd
-  $msg = if ($Kind -eq 'in') { "Checked in at $($punch2.In)" } else { "Checked out at $($punch2.Out)" }
+  $msg = if ($Kind -eq 'in') {
+    "Signed in at $($punch2.In)"
+  } elseif ($Kind -eq 'resume') {
+    "Back from break · signed in again (first in $($punch2.In))"
+  } else {
+    "Signed out at $($punch2.Out)"
+  }
   Write-Log $msg
-  return @{ Ok = $true; Message = $msg; Punch = $punch2; Skipped = $false }
+  return @{ Ok = $true; Message = $msg; Punch = $punch2; Skipped = $false; Kind = $Kind }
 }
 
 function Show-Balloon($Icon, [string]$Title, [string]$Text) {
@@ -368,6 +410,31 @@ function Invoke-AutoCheckOut {
     return $r
   } catch {
     Write-Log "Auto check-out failed: $_"
+    return $null
+  }
+}
+
+function Invoke-PresenceOnOpen([string]$Reason) {
+  try {
+    $script:Session = Refresh-Session $script:Cfg $script:Session
+    $r = Set-PcPunch $script:Cfg $script:Session 'in'
+    Write-Log "Open/unlock ($Reason): $($r.Message)"
+    return $r
+  } catch {
+    Write-Log "Open/unlock failed ($Reason): $_"
+    return $null
+  }
+}
+
+function Invoke-PresenceOnClose([string]$Reason) {
+  if (-not [bool]$script:Cfg.autoCheckOutOnExit) { return $null }
+  try {
+    $script:Session = Refresh-Session $script:Cfg $script:Session
+    $r = Set-PcPunch $script:Cfg $script:Session 'out'
+    Write-Log "Close/lock ($Reason): $($r.Message)"
+    return $r
+  } catch {
+    Write-Log "Close/lock failed ($Reason): $_"
     return $null
   }
 }
@@ -540,14 +607,13 @@ try {
   if (-not $IsEmployee) { Show-Balloon $notify 'Firebase not connected' "$_" }
 }
 
-# Auto check-in once per day at start
+# Sign in when agent starts (Windows login / laptop open after reboot)
 $autoIn = $true
 if ($null -ne $Cfg.autoCheckInOnStart) { $autoIn = [bool]$Cfg.autoCheckInOnStart }
 if ($autoIn) {
   try {
-    $r = Set-PcPunch $Cfg $Session 'in'
-    Write-Log "Auto check-in: $($r.Message)"
-    if (-not $IsEmployee) { Show-Balloon $notify 'Almahy Attendance' $r.Message }
+    $r = Invoke-PresenceOnOpen 'start'
+    if (-not $IsEmployee -and $r) { Show-Balloon $notify 'Almahy Attendance' $r.Message }
     $st = Read-State
     $st | Add-Member lastAutoIn (Get-TodayParts).Date -Force
     Write-State $st
@@ -567,22 +633,78 @@ $hidden.Opacity = 0
 $hidden.FormBorderStyle = [Windows.Forms.FormBorderStyle]::FixedToolWindow
 $hidden.Size = New-Object Drawing.Size 0, 0
 $hidden.Add_FormClosing({
-  if ([bool]$script:Cfg.autoCheckOutOnExit) {
-    try { Invoke-AutoCheckOut | Out-Null } catch { Write-Log "FormClosing check-out: $_" }
-  }
+  try { Invoke-PresenceOnClose 'exit' | Out-Null } catch { Write-Log "FormClosing check-out: $_" }
   $notify.Visible = $false
 })
 
+$script:OnEnding = $null
+$script:OnSessionSwitch = $null
+$script:OnPower = $null
+
 try {
-  $onEnding = [Microsoft.Win32.SessionEndingEventHandler] {
+  $script:OnEnding = [Microsoft.Win32.SessionEndingEventHandler] {
     param($sender, $e)
-    if ([bool]$script:Cfg.autoCheckOutOnExit) {
-      try { Invoke-AutoCheckOut | Out-Null } catch { }
-    }
+    try { Invoke-PresenceOnClose 'session-ending' | Out-Null } catch { }
   }
-  [Microsoft.Win32.SystemEvents]::add_SessionEnding($onEnding)
+  [Microsoft.Win32.SystemEvents]::add_SessionEnding($script:OnEnding)
 } catch {
   Write-Log "SessionEnding hook unavailable: $_"
+}
+
+# Laptop lid / lock / unlock / sleep / wake
+if ([bool]$Cfg.sessionFollowLaptop) {
+  try {
+    $script:OnSessionSwitch = [Microsoft.Win32.SessionSwitchEventHandler] {
+      param($sender, $e)
+      try {
+        switch ($e.Reason) {
+          ([Microsoft.Win32.SessionSwitchReason]::SessionUnlock) {
+            Invoke-PresenceOnOpen 'unlock' | Out-Null
+            try { Refresh-Ui } catch { }
+          }
+          ([Microsoft.Win32.SessionSwitchReason]::SessionLock) {
+            Invoke-PresenceOnClose 'lock' | Out-Null
+            try { Refresh-Ui } catch { }
+          }
+          ([Microsoft.Win32.SessionSwitchReason]::ConsoleConnect) {
+            Invoke-PresenceOnOpen 'console-connect' | Out-Null
+            try { Refresh-Ui } catch { }
+          }
+          ([Microsoft.Win32.SessionSwitchReason]::ConsoleDisconnect) {
+            Invoke-PresenceOnClose 'console-disconnect' | Out-Null
+            try { Refresh-Ui } catch { }
+          }
+        }
+      } catch {
+        Write-Log "SessionSwitch: $_"
+      }
+    }
+    [Microsoft.Win32.SystemEvents]::add_SessionSwitch($script:OnSessionSwitch)
+    Write-Log 'SessionSwitch hook ready (lock/unlock)'
+  } catch {
+    Write-Log "SessionSwitch hook unavailable: $_"
+  }
+
+  try {
+    $script:OnPower = [Microsoft.Win32.PowerModeChangedEventHandler] {
+      param($sender, $e)
+      try {
+        if ($e.Mode -eq [Microsoft.Win32.PowerModes]::Resume) {
+          Invoke-PresenceOnOpen 'wake' | Out-Null
+          try { Refresh-Ui } catch { }
+        } elseif ($e.Mode -eq [Microsoft.Win32.PowerModes]::Suspend) {
+          Invoke-PresenceOnClose 'sleep' | Out-Null
+          try { Refresh-Ui } catch { }
+        }
+      } catch {
+        Write-Log "PowerMode: $_"
+      }
+    }
+    [Microsoft.Win32.SystemEvents]::add_PowerModeChanged($script:OnPower)
+    Write-Log 'PowerMode hook ready (sleep/wake)'
+  } catch {
+    Write-Log "PowerMode hook unavailable: $_"
+  }
 }
 
 # Timer: refresh + office-hours auto check-out
@@ -611,6 +733,8 @@ $timer.Add_Tick({
 $timer.Start()
 
 [Windows.Forms.Application]::Run($hidden)
-try { [Microsoft.Win32.SystemEvents]::remove_SessionEnding($onEnding) } catch { }
+try { if ($script:OnEnding) { [Microsoft.Win32.SystemEvents]::remove_SessionEnding($script:OnEnding) } } catch { }
+try { if ($script:OnSessionSwitch) { [Microsoft.Win32.SystemEvents]::remove_SessionSwitch($script:OnSessionSwitch) } } catch { }
+try { if ($script:OnPower) { [Microsoft.Win32.SystemEvents]::remove_PowerModeChanged($script:OnPower) } } catch { }
 $notify.Dispose()
 Write-Log 'Agent stopped'

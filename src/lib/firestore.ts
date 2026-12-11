@@ -475,6 +475,74 @@ export async function setUserRole(uid: string, role: UserProfile['role'], by: st
   });
 }
 
+/** Owner/HR: write invite.role onto the Firebase user for this email (main access path). */
+export async function applyInviteAccess(invite: StaffInvite, by: string): Promise<string> {
+  const email = (invite.email || invite.id || '').trim().toLowerCase();
+  if (!email) throw new Error('Invite has no email');
+  const role: UserProfile['role'] = invite.role === 'hr' ? 'hr' : 'employee';
+
+  let uid = invite.acceptedUid || '';
+  if (!uid) {
+    const usersSnap = await getDocs(query(collection(db, 'users'), where('email', '==', email)));
+    if (usersSnap.empty) {
+      throw new Error(
+        'That person has not signed in yet. Ask them to open the desk once, then click Apply role again.',
+      );
+    }
+    uid = usersSnap.docs[0].id;
+  }
+
+  await updateDoc(doc(db, 'users', uid), {
+    role,
+    email,
+    updatedAt: nowISO(),
+  });
+  if (invite.empCode) {
+    try {
+      await linkEmployeeLogin(invite.empCode, uid, by, invite.empName || invite.empCode);
+    } catch (e) {
+      console.warn('applyInviteAccess link', e);
+    }
+  }
+  if (invite.status !== 'accepted') {
+    try {
+      await updateDoc(doc(db, 'invites', email), {
+        status: 'accepted',
+        acceptedAt: nowISO(),
+        acceptedUid: uid,
+      });
+    } catch {
+      /* ignore */
+    }
+  } else if (invite.acceptedUid !== uid) {
+    try {
+      await updateDoc(doc(db, 'invites', email), { acceptedUid: uid, acceptedAt: nowISO() });
+    } catch {
+      /* ignore */
+    }
+  }
+  await writeAudit({
+    by,
+    action: 'update',
+    path: `users/${uid}`,
+    name: email,
+    changes: [{ field: 'role', from: null, to: role }],
+  });
+  return uid;
+}
+
+/** Reset invite to pending so the person can claim again from Firebase. */
+export async function reopenInvite(email: string, by: string): Promise<void> {
+  const id = email.trim().toLowerCase();
+  await updateDoc(doc(db, 'invites', id), {
+    status: 'pending',
+    acceptedAt: '',
+    acceptedUid: '',
+    updatedAt: nowISO(),
+  });
+  void writeAudit({ by, action: 'update', path: `invites/${id}`, name: 'reopen' }).catch(() => undefined);
+}
+
 export async function linkEmployeeLogin(empCode: string, uid: string, by: string, empName: string): Promise<void> {
   // unlink previous holder of this uid
   const q = query(collection(db, 'employees'), where('uid', '==', uid));
@@ -739,18 +807,25 @@ export async function markInviteEmailResult(
   await setDoc(doc(db, 'invites', id), payload, { merge: true });
 }
 
-async function peekPendingInviteRole(email: string): Promise<InviteRole | null> {
+async function peekClaimableInviteRole(email: string): Promise<InviteRole | null> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
   try {
     const snap = await getDoc(doc(db, 'invites', normalized));
     if (!snap.exists()) return null;
     const invite = snap.data() as StaffInvite;
-    if (invite.status !== 'pending') return null;
-    return invite.role === 'hr' ? 'hr' : 'employee';
+    // Allow reclaim when invite is accepted but users/{uid}.role stayed "none"
+    if (invite.status !== 'pending' && invite.status !== 'accepted') return null;
+    if (invite.role !== 'hr' && invite.role !== 'employee') return null;
+    return invite.role;
   } catch {
     return null;
   }
+}
+
+/** @deprecated name kept for call sites — now includes accepted invites */
+async function peekPendingInviteRole(email: string): Promise<InviteRole | null> {
+  return peekClaimableInviteRole(email);
 }
 
 async function markInviteAccepted(email: string, uid: string): Promise<void> {
@@ -784,59 +859,101 @@ async function linkInviteEmployee(email: string, uid: string): Promise<void> {
   }
 }
 
-/** Apply a pending invite matching this Google email (role + optional employee link). */
+/** Apply invite matching this email (pending or stuck-accepted) + optional employee link. */
 export async function claimInviteForEmail(email: string, uid: string): Promise<UserProfile | null> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
   try {
-    const role = await peekPendingInviteRole(normalized);
-    if (role) {
-      await updateDoc(doc(db, 'users', uid), { role, updatedAt: nowISO(), email: normalized });
-      await linkInviteEmployee(normalized, uid);
-      await markInviteAccepted(normalized, uid);
-      return getUserProfile(uid);
+    const inviteSnap = await getDoc(doc(db, 'invites', normalized));
+    if (inviteSnap.exists()) {
+      const invite = inviteSnap.data() as StaffInvite;
+      const role =
+        invite.status === 'pending' || invite.status === 'accepted'
+          ? invite.role === 'hr'
+            ? 'hr'
+            : invite.role === 'employee'
+              ? 'employee'
+              : null
+          : null;
+      if (role) {
+        try {
+          await updateDoc(doc(db, 'users', uid), { role, updatedAt: nowISO(), email: normalized });
+        } catch (e) {
+          // Create path if user doc is missing fields / race
+          console.warn('claim role update', e);
+          await setDoc(
+            doc(db, 'users', uid),
+            { uid, email: normalized, role, updatedAt: nowISO() },
+            { merge: true },
+          );
+        }
+        // Don't block the UI on employee link / invite patch
+        void linkInviteEmployee(normalized, uid);
+        if (invite.status === 'pending') {
+          void markInviteAccepted(normalized, uid);
+        }
+        const profile = await getUserProfile(uid);
+        if (profile?.role && profile.role !== 'none') return profile;
+        return {
+          uid,
+          email: normalized,
+          displayName: normalized,
+          role,
+          createdAt: nowISO(),
+          updatedAt: nowISO(),
+        };
+      }
     }
-    // No invite → try matching company/personal email on the staff register
-    return claimAccessByStaffEmail(normalized, uid);
+    // No invite → quick Firebase employee match only (skip heavy sheet download)
+    return claimAccessByStaffEmail(normalized, uid, { skipSheet: true });
   } catch (e) {
     console.warn('claimInviteForEmail', e);
-    try {
-      return await claimAccessByStaffEmail(normalized, uid);
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
 /**
- * If Google email matches an employee mail_c / mail_p (from sheet cache or Firestore),
- * grant Employee role and link that login (upserts employee doc from sheet cache if missing).
+ * Fallback only: match Firebase employees by mail_c / mail_p and grant Employee.
+ * Google Sheet cache is last-resort — Firebase invites + users are the main access path.
  */
-export async function claimAccessByStaffEmail(email: string, uid: string): Promise<UserProfile | null> {
+export async function claimAccessByStaffEmail(
+  email: string,
+  uid: string,
+  opts?: { skipSheet?: boolean },
+): Promise<UserProfile | null> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
 
   let match: Employee | null = null;
 
+  // Firebase register first (fast path)
   try {
-    const res = await fetch(`/data/register-cache.json?ts=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const data = (await res.json()) as { employees?: Employee[] };
-      const hit = (data.employees || []).find((e) => {
-        const a = (e.mail_c || '').trim().toLowerCase();
-        const b = (e.mail_p || '').trim().toLowerCase();
-        return a === normalized || b === normalized;
-      });
-      if (hit) match = hit;
+    const byCompany = await getDocs(query(collection(db, 'employees'), where('mail_c', '==', normalized)));
+    if (!byCompany.empty) {
+      match = { ...(byCompany.docs[0].data() as Employee), code: byCompany.docs[0].id };
+    } else {
+      const byPersonal = await getDocs(query(collection(db, 'employees'), where('mail_p', '==', normalized)));
+      if (!byPersonal.empty) {
+        match = { ...(byPersonal.docs[0].data() as Employee), code: byPersonal.docs[0].id };
+      }
     }
   } catch {
     /* ignore */
   }
 
-  if (!match) {
+  // Optional sheet cache — can be large/slow; skip on Access pending
+  if (!match && !opts?.skipSheet) {
     try {
-      const snap = await getDocs(query(collection(db, 'employees'), where('mail_c', '==', normalized)));
-      if (!snap.empty) match = { ...(snap.docs[0].data() as Employee), code: snap.docs[0].id };
+      const res = await fetch(`/data/register-cache.json?ts=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { employees?: Employee[] };
+        const hit = (data.employees || []).find((e) => {
+          const a = (e.mail_c || '').trim().toLowerCase();
+          const b = (e.mail_p || '').trim().toLowerCase();
+          return a === normalized || b === normalized;
+        });
+        if (hit) match = hit;
+      }
     } catch {
       /* ignore */
     }

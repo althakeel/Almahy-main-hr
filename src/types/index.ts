@@ -124,6 +124,8 @@ export interface Employee {
   /** HR approver employee code for leave approvals */
   hrCode?: string;
   uid?: string;
+  /** Staff profile photo (Firebase Storage download URL) */
+  photoURL?: string;
   notes?: string;
   archived?: boolean;
   updatedAt?: string;
@@ -226,6 +228,7 @@ export interface PortalSum {
   hire?: string;
   mobile?: string;
   email?: string;
+  photoURL?: string;
   countingMode?: string;
   balance?: {
     year: number;

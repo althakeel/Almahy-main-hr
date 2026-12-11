@@ -16,9 +16,14 @@ import { ActivityView } from './views/ActivityView';
 import { AccessView } from './views/AccessView';
 import { SettingsView } from './views/SettingsView';
 import { PortalView } from './views/PortalView';
+import { NotifBell, type LeaveNotifFocus } from './components/NotifBell';
+import { GateBg } from './components/GateBg';
+import { BrandLogo } from './components/BrandLogo';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { buildAlerts } from './lib/visa';
 import { todayISO } from './lib/dates';
 import { claimInviteForEmail } from './lib/firestore';
+import { loadSavedLogin, saveLogin } from './lib/savedLogin';
 
 function roleLabel(role: string) {
   if (role === 'owner') return 'Owner';
@@ -57,7 +62,6 @@ function Shell() {
     connection,
     error,
     signInGoogle,
-    signInGoogleRedirect,
     signInEmail,
     createEmailAccount,
     logout,
@@ -69,17 +73,27 @@ function Shell() {
   const [tab, setTab] = useState<TabId>('alerts');
   const [openEmp, setOpenEmp] = useState<string | null>(null);
   const [leaveEmp, setLeaveEmp] = useState<string | null>(null);
+  const [leaveNotif, setLeaveNotif] = useState<LeaveNotifFocus | null>(null);
   const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
   const [emailAuth, setEmailAuth] = useState('');
   const [passwordAuth, setPasswordAuth] = useState('');
   const [displayNameAuth, setDisplayNameAuth] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
+  const [rememberLogin, setRememberLogin] = useState(true);
 
   useEffect(() => {
     setTab(hashToTab());
     const onHash = () => setTab(hashToTab());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const saved = loadSavedLogin();
+    if (!saved) return;
+    setEmailAuth(saved.email);
+    setPasswordAuth(saved.password);
+    setRememberLogin(true);
   }, []);
 
   useEffect(() => {
@@ -104,12 +118,10 @@ function Shell() {
 
   if (loading) {
     return (
-      <div className="center-screen">
+      <div className="center-screen center-screen--aurora">
+        <GateBg />
         <div className="gate-card gate-card--slim stack" style={{ textAlign: 'center' }}>
-          <div className="connecting-pulse" aria-hidden>
-            A
-          </div>
-          <p className="page-kicker page-kicker--on-light">Almahy Legal</p>
+          <BrandLogo size="lg" />
           <h1 className="display gate-title">Staff & Visa Desk</h1>
           <p className="lead">{error || 'Connecting…'}</p>
           <button type="button" className="btn primary" onClick={() => window.location.reload()}>
@@ -129,6 +141,7 @@ function Shell() {
         } else {
           await signInEmail(emailAuth, passwordAuth);
         }
+        if (rememberLogin) saveLogin(emailAuth, passwordAuth);
       } catch {
         /* error shown via AuthContext */
       } finally {
@@ -137,113 +150,161 @@ function Shell() {
     };
 
     return (
-      <div className="center-screen">
+      <div className="center-screen center-screen--aurora">
+        <GateBg />
         <div className="gate-card stack">
-          <div className="brand-lockup">
-            <div className="brand-mark" aria-hidden>
-              A
-            </div>
+          <div className="brand-lockup brand-lockup--logo">
+            <BrandLogo size="lg" />
             <div>
-              <p className="page-kicker page-kicker--on-light">Almahy Legal Services</p>
-              <h1 className="gate-title">Staff & Visa Desk</h1>
+              <p className="page-kicker page-kicker--on-light">Al Mahy Legal Service</p>
+              <h1 key={authMode} className="gate-title gate-title--swap">
+                {authMode === 'register' ? 'Create account' : 'Staff & Visa Desk'}
+              </h1>
             </div>
           </div>
           <div className="gate-rule" aria-hidden />
-          <p className="lead">
-            Sign in with Google, or use the email &amp; password from your Almahy invite.
+          <p key={`lead-${authMode}`} className="lead gate-lead--swap">
+            {authMode === 'register'
+              ? 'Use the same email as your admin invite from Staff access.'
+              : 'Sign in with Google, or use the email & password from your Almahy invite.'}
           </p>
           {error && (
             <div className="error-box" role="alert">
               {error}
             </div>
           )}
-          <button type="button" className="btn primary btn-block" onClick={() => void signInGoogle()}>
-            Sign in with Google
-          </button>
-          <button type="button" className="btn btn-block" onClick={() => void signInGoogleRedirect()}>
-            Google redirect
-          </button>
 
-          <div className="auth-divider" aria-hidden>
-            <span>email & password</span>
-          </div>
-
-          <div className="auth-toggle" role="tablist" aria-label="Auth mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'signin'}
-              className={authMode === 'signin' ? 'active' : ''}
-              onClick={() => setAuthMode('signin')}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'register'}
-              className={authMode === 'register' ? 'active' : ''}
-              onClick={() => setAuthMode('register')}
-            >
-              Create account
-            </button>
-          </div>
-
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitEmailAuth();
-            }}
+          <div
+            key={authMode}
+            className={`auth-panel stack ${authMode === 'register' ? 'auth-panel--register' : 'auth-panel--signin'}`}
           >
-            {authMode === 'register' && (
-              <label>
-                Full name
-                <input
-                  value={displayNameAuth}
-                  onChange={(e) => setDisplayNameAuth(e.target.value)}
-                  placeholder="Your name"
-                  autoComplete="name"
-                  disabled={emailBusy}
-                />
-              </label>
+            {authMode === 'signin' ? (
+              <>
+                <button type="button" className="btn btn-google btn-block auth-stagger" onClick={() => void signInGoogle()}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/google-g.png" alt="" className="btn-google-icon" />
+                  Sign in with Google
+                </button>
+                <div className="auth-divider auth-stagger" aria-hidden>
+                  <span>email & password</span>
+                </div>
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitEmailAuth();
+                  }}
+                >
+                  <label className="auth-stagger">
+                    Email
+                    <input
+                      type="email"
+                      value={emailAuth}
+                      onChange={(e) => setEmailAuth(e.target.value)}
+                      placeholder="you@company.com"
+                      autoComplete="username"
+                      required
+                      disabled={emailBusy}
+                    />
+                  </label>
+                  <label className="auth-stagger">
+                    Password
+                    <input
+                      type="password"
+                      value={passwordAuth}
+                      onChange={(e) => setPasswordAuth(e.target.value)}
+                      placeholder="Password"
+                      autoComplete="current-password"
+                      required
+                      minLength={6}
+                      disabled={emailBusy}
+                    />
+                  </label>
+                  <label className="remember-row auth-stagger">
+                    <input
+                      type="checkbox"
+                      checked={rememberLogin}
+                      onChange={(e) => setRememberLogin(e.target.checked)}
+                      disabled={emailBusy}
+                    />
+                    <span>Remember email &amp; password on this device</span>
+                  </label>
+                  <button type="submit" className="btn primary btn-block auth-stagger" disabled={emailBusy}>
+                    {emailBusy ? 'Please wait…' : 'Sign in with email'}
+                  </button>
+                </form>
+                <button
+                  type="button"
+                  className="btn btn-block auth-stagger"
+                  onClick={() => setAuthMode('register')}
+                >
+                  Create account
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="page-kicker page-kicker--on-light auth-stagger" style={{ margin: 0 }}>
+                  Admin invite
+                </p>
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitEmailAuth();
+                  }}
+                >
+                  <label className="auth-stagger">
+                    Full name
+                    <input
+                      value={displayNameAuth}
+                      onChange={(e) => setDisplayNameAuth(e.target.value)}
+                      placeholder="Your name"
+                      autoComplete="name"
+                      disabled={emailBusy}
+                    />
+                  </label>
+                  <label className="auth-stagger">
+                    Email
+                    <input
+                      type="email"
+                      value={emailAuth}
+                      onChange={(e) => setEmailAuth(e.target.value)}
+                      placeholder="you@company.com"
+                      autoComplete="username"
+                      required
+                      disabled={emailBusy}
+                    />
+                  </label>
+                  <label className="auth-stagger">
+                    Password
+                    <input
+                      type="password"
+                      value={passwordAuth}
+                      onChange={(e) => setPasswordAuth(e.target.value)}
+                      placeholder="At least 6 characters"
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      disabled={emailBusy}
+                    />
+                  </label>
+                  <button type="submit" className="btn primary btn-block auth-stagger" disabled={emailBusy}>
+                    {emailBusy ? 'Please wait…' : 'Create account'}
+                  </button>
+                </form>
+                <button
+                  type="button"
+                  className="btn btn-block auth-stagger"
+                  onClick={() => setAuthMode('signin')}
+                >
+                  Back to sign in
+                </button>
+              </>
             )}
-            <label>
-              Email
-              <input
-                type="email"
-                value={emailAuth}
-                onChange={(e) => setEmailAuth(e.target.value)}
-                placeholder="you@company.com"
-                autoComplete="username"
-                required
-                disabled={emailBusy}
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                value={passwordAuth}
-                onChange={(e) => setPasswordAuth(e.target.value)}
-                placeholder={authMode === 'register' ? 'At least 6 characters' : 'Password'}
-                autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
-                required
-                minLength={6}
-                disabled={emailBusy}
-              />
-            </label>
-            <button type="submit" className="btn primary btn-block" disabled={emailBusy}>
-              {emailBusy
-                ? 'Please wait…'
-                : authMode === 'register'
-                  ? 'Create account'
-                  : 'Sign in with email'}
-            </button>
-          </form>
+          </div>
 
           <p className="gate-footnote">
-            Use the same email as your invite. Owner manages access in Staff access.
+            Use the same email as your admin invite. Owner manages access in Staff access.
           </p>
         </div>
       </div>
@@ -270,6 +331,8 @@ function Shell() {
         setOpenEmp={setOpenEmp}
         leaveEmp={leaveEmp}
         setLeaveEmp={setLeaveEmp}
+        leaveNotif={leaveNotif}
+        setLeaveNotif={setLeaveNotif}
         connection={connection}
         role={role}
         isHr={isHr}
@@ -289,6 +352,8 @@ function AppBody({
   setOpenEmp,
   leaveEmp,
   setLeaveEmp,
+  leaveNotif,
+  setLeaveNotif,
   connection,
   role,
   isHr,
@@ -303,6 +368,8 @@ function AppBody({
   setOpenEmp: (c: string | null) => void;
   leaveEmp: string | null;
   setLeaveEmp: (c: string | null) => void;
+  leaveNotif: LeaveNotifFocus | null;
+  setLeaveNotif: (f: LeaveNotifFocus | null) => void;
   connection: string;
   role: string;
   isHr: boolean;
@@ -312,15 +379,16 @@ function AppBody({
   today: string;
 }) {
   const data = useData();
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const alertCount = canEditHr
     ? buildAlerts(data.employees, data.family, data.leaves, data.staffReqs, data.config).length
     : 0;
 
   const hrTabs: { id: TabId; label: string; badge?: number }[] = [
     { id: 'alerts', label: 'Dashboard', badge: alertCount || undefined },
+    { id: 'separations', label: 'Termination' },
     { id: 'employees', label: 'Employees' },
     { id: 'leaves', label: 'Leaves' },
-    { id: 'separations', label: 'Exit' },
     { id: 'attendance', label: 'Attendance' },
     { id: 'overview', label: 'Overview' },
     ...(isOwner ? [{ id: 'quotas' as TabId, label: 'Visa quotas' }] : []),
@@ -336,14 +404,24 @@ function AppBody({
 
   return (
     <div className="app-shell">
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Sign out?"
+        body="You will need to sign in again to open the desk."
+        confirmLabel="Sign out"
+        danger
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void logout();
+        }}
+      />
       <header className="topbar">
         <div className="topbar-row">
-          <div className="brand-mark" aria-hidden>
-            A
-          </div>
+          <BrandLogo size="sm" />
           <div className="brand">
             Staff & Visa Desk
-            <span className="brand-sub">Almahy Legal</span>
+            <span className="brand-sub">Al Mahy Legal</span>
           </div>
           <span className="muted">{today}</span>
           <span className={`chip ${role === 'owner' || role === 'hr' ? role : ''}`}>{roleLabel(role)}</span>
@@ -356,7 +434,15 @@ function AppBody({
             </span>
           )}
           <div style={{ flex: 1 }} />
-          <button type="button" className="btn ghost" onClick={() => void logout()}>
+          {canEditHr ? (
+            <NotifBell
+              onOpenLeave={(focus) => {
+                setLeaveNotif(focus);
+                go('leaves');
+              }}
+            />
+          ) : null}
+          <button type="button" className="btn ghost" onClick={() => setConfirmLogout(true)}>
             Sign out
           </button>
         </div>
@@ -416,7 +502,11 @@ function AppBody({
             }}
           />
         ) : tab === 'leaves' ? (
-          <LeavesView presetEmp={leaveEmp} />
+          <LeavesView
+            presetEmp={leaveEmp}
+            focusNotif={leaveNotif}
+            onFocusHandled={() => setLeaveNotif(null)}
+          />
         ) : tab === 'separations' ? (
           <SeparationsView />
         ) : tab === 'attendance' ? (
@@ -459,6 +549,7 @@ function NoAccessScreen({
 }) {
   const [msg, setMsg] = useState('Checking for an invitation…');
   const [busy, setBusy] = useState(true);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const tryClaim = async () => {
     setBusy(true);
@@ -466,7 +557,7 @@ function NoAccessScreen({
     try {
       const claimed = await Promise.race([
         claimInviteForEmail(email, uid),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3500)),
       ]);
       if (claimed && claimed.role !== 'none') {
         setMsg(`Access granted as ${claimed.role}. Opening desk…`);
@@ -474,10 +565,10 @@ function NoAccessScreen({
         return;
       }
       setMsg(
-        'No matching invite or staff email yet. Ask Owner to import the sheet into Firebase (Settings), or send you an invite, then click Check again.',
+        'Still no desk role. Ask Owner → Access → Apply role for this email (or set Role → HR), then click Check again.',
       );
     } catch {
-      setMsg('Could not check access (Firestore). Publish firestore.rules, then try again.');
+      setMsg('Could not check access. Ask Owner to Apply role in Access, or publish firestore.rules.');
     } finally {
       setBusy(false);
     }
@@ -489,14 +580,13 @@ function NoAccessScreen({
   }, [email, uid]);
 
   return (
-    <div className="center-screen">
+    <div className="center-screen center-screen--aurora">
+      <GateBg />
       <div className="gate-card stack">
-        <div className="brand-lockup">
-          <div className="brand-mark" aria-hidden>
-            A
-          </div>
+        <div className="brand-lockup brand-lockup--logo">
+          <BrandLogo size="lg" />
           <div>
-            <p className="page-kicker page-kicker--on-light">Almahy Legal</p>
+            <p className="page-kicker page-kicker--on-light">Al Mahy Legal Service</p>
             <h1 className="gate-title">Access pending</h1>
           </div>
         </div>
@@ -508,11 +598,23 @@ function NoAccessScreen({
           <button type="button" className="btn primary" disabled={busy} onClick={() => void tryClaim()}>
             {busy ? 'Checking…' : 'Check invite again'}
           </button>
-          <button type="button" className="btn" onClick={() => void logout()}>
+          <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>
             Sign out
           </button>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Sign out?"
+        body="You will need to sign in again to open the desk."
+        confirmLabel="Sign out"
+        danger
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void logout();
+        }}
+      />
     </div>
   );
 }

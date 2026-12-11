@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
   listenAttMonth,
@@ -29,6 +29,7 @@ import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO } from '../lib/dates';
 import { downloadLeavePdf } from '../lib/pdfLeave';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
+import { uploadStaffPhoto } from '../lib/photoUpload';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
@@ -61,6 +62,10 @@ export function PortalView() {
   const [err, setErr] = useState<string | null>(null);
   const [ownLeaves, setOwnLeaves] = useState<Leave[]>([]);
   const [desk, setDesk] = useState<'leave' | 'resign'>('leave');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
+  const [photoOk, setPhotoOk] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const today = todayISO();
   const ym = today.slice(0, 7);
@@ -301,22 +306,74 @@ export function PortalView() {
   };
 
   const firstName = (sum?.name || profile?.displayName || 'there').split(' ')[0];
+  const photoURL = sum?.photoURL || profile?.photoURL || '';
+
+  const onPickPhoto = async (file: File | null) => {
+    if (!user || !file) return;
+    setPhotoErr(null);
+    setPhotoOk(null);
+    setPhotoBusy(true);
+    try {
+      const url = await uploadStaffPhoto({
+        uid: user.uid,
+        empCode: sum?.code || sum?.emp,
+        file,
+      });
+      setPortal((p) => ({ ...p, sum: { ...(p.sum || {}), photoURL: url } }));
+      setPhotoOk('Photo updated.');
+    } catch (e) {
+      setPhotoErr(e instanceof Error ? e.message : 'Photo upload failed');
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
+  };
 
   return (
     <div className="stack" style={{ maxWidth: 820, margin: '0 auto' }}>
-      <div>
-        <h1 className="display" style={{ fontSize: '2.4rem' }}>
-          Hello, {firstName}
-        </h1>
-        {sum?.emp || sum?.code ? (
-          <p className="muted">
-            {sum.title} · {sum.company} · {sum.code || sum.emp}
-          </p>
-        ) : (
-          <p className="muted">
-            HR has not linked this login to your employee record yet. Ask HR to link you before submitting leave or resignation.
-          </p>
-        )}
+      <div className="portal-profile">
+        <div className="portal-photo">
+          {photoURL ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photoURL} alt="" className="portal-photo-img" />
+          ) : (
+            <span className="portal-photo-fallback" aria-hidden>
+              {(firstName || 'A').slice(0, 1).toUpperCase()}
+            </span>
+          )}
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            hidden
+            onChange={(e) => void onPickPhoto(e.target.files?.[0] || null)}
+          />
+          <button
+            type="button"
+            className="btn portal-photo-btn"
+            disabled={photoBusy}
+            onClick={() => photoInputRef.current?.click()}
+          >
+            {photoBusy ? 'Uploading…' : photoURL ? 'Change photo' : 'Upload photo'}
+          </button>
+        </div>
+        <div>
+          <h1 className="display" style={{ fontSize: '2.4rem', margin: 0 }}>
+            Hello, {firstName}
+          </h1>
+          {sum?.emp || sum?.code ? (
+            <p className="muted">
+              {sum.title} · {sum.company} · {sum.code || sum.emp}
+            </p>
+          ) : (
+            <p className="muted">
+              HR has not linked this login to your employee record yet. Ask HR to link you before submitting leave or
+              resignation.
+            </p>
+          )}
+          {photoErr ? <p className="err" style={{ color: '#b33d32', margin: '0.35rem 0 0' }}>{photoErr}</p> : null}
+          {photoOk ? <p style={{ color: '#1f6b5c', margin: '0.35rem 0 0' }}>{photoOk}</p> : null}
+        </div>
       </div>
 
       <div className="portal-desk-tabs" role="tablist" aria-label="Staff requests">

@@ -1,23 +1,240 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { linkEmployeeLogin, setUserRole, unlinkEmployeeLogin } from '../lib/firestore';
 import { isSuperAdminEmail } from '../lib/admins';
 import { InviteStaffPanel } from '../components/InviteStaffPanel';
 
+type PwApi = {
+  ok?: boolean;
+  created?: boolean;
+  emailed?: boolean;
+  error?: string;
+  gmail?: string;
+  mailto?: string;
+};
+
+function genPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 10; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
 export function AccessView() {
-  const { user, isOwner } = useAuth();
+  const { user, profile, isOwner, canEditHr } = useAuth();
   const { users, employees } = useData();
   const [busy, setBusy] = useState<string | null>(null);
+  const [pwEmail, setPwEmail] = useState('');
+  const [pwPass, setPwPass] = useState('');
+  const [pwName, setPwName] = useState('');
+  const [pwSend, setPwSend] = useState(true);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwNote, setPwNote] = useState<string | null>(null);
+  const [pwErr, setPwErr] = useState<string | null>(null);
+  const [pwLinks, setPwLinks] = useState<{ gmail?: string; mailto?: string } | null>(null);
+  const [rowPw, setRowPw] = useState<Record<string, string>>({});
 
   const withoutAccess = employees.filter(
     (e) => !e.archived && (e.cat === 'Active' || e.cat === 'Remote Contract') && !e.uid,
   );
 
+  const staffChoices = useMemo(
+    () =>
+      employees
+        .filter((e) => !e.archived)
+        .map((e) => ({
+          code: e.code,
+          name: e.name,
+          email: (e.mail_c || e.mail_p || '').trim().toLowerCase(),
+        }))
+        .filter((e) => e.email)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [employees],
+  );
+
+  const setPasswordFor = async (input: {
+    email: string;
+    password: string;
+    empName?: string;
+    sendEmail: boolean;
+  }) => {
+    setPwErr(null);
+    setPwNote(null);
+    setPwLinks(null);
+    const email = input.email.trim().toLowerCase();
+    const password = input.password.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setPwErr('Enter a valid login email');
+      return;
+    }
+    if (password.length < 6) {
+      setPwErr('Password must be at least 6 characters');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await fetch('/api/employee-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password,
+          empName: input.empName,
+          sendEmail: input.sendEmail,
+          sentBy: profile?.displayName || profile?.email || user?.email || 'HR',
+        }),
+      });
+      const data = (await res.json()) as PwApi;
+      if (!res.ok || !data.ok) {
+        setPwErr(data.error || 'Could not set password');
+        return;
+      }
+      const action = data.created ? 'created' : 'reset';
+      if (data.emailed) {
+        setPwNote(`Password ${action} for ${email} and emailed.`);
+      } else {
+        setPwNote(
+          `Password ${action} for ${email}.${data.error ? ` Email not sent: ${data.error}` : ''}`,
+        );
+        setPwLinks({ gmail: data.gmail, mailto: data.mailto });
+      }
+    } catch (e) {
+      setPwErr(e instanceof Error ? e.message : 'Could not set password');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
   return (
     <div className="stack">
       <p className="page-kicker">Access</p>
       <h2>Staff access</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Desk login is controlled in Firebase (invitations + role on each user). The Google Sheet is only for
+        importing the staff register — it is not what opens the app.
+      </p>
+
+      {canEditHr && (
+        <div className="panel stack" id="reset-password">
+          <h3>Reset / give password</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            Create or reset an employee email/password login, then email them the new password.
+          </p>
+          {pwErr ? (
+            <div className="error-box" role="alert">
+              {pwErr}
+            </div>
+          ) : null}
+          {pwNote ? (
+            <div className="status-banner" role="status">
+              {pwNote}
+              {pwLinks?.gmail || pwLinks?.mailto ? (
+                <span className="row" style={{ marginTop: '0.5rem', gap: '0.5rem' }}>
+                  {pwLinks.gmail ? (
+                    <a className="btn" href={pwLinks.gmail} target="_blank" rel="noreferrer">
+                      Open in Gmail
+                    </a>
+                  ) : null}
+                  {pwLinks.mailto ? (
+                    <a className="btn" href={pwLinks.mailto}>
+                      Open mail app
+                    </a>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="form-grid">
+            <label>
+              Staff (optional)
+              <select
+                value=""
+                disabled={pwBusy}
+                onChange={(e) => {
+                  const code = e.target.value;
+                  const row = staffChoices.find((x) => x.code === code);
+                  if (!row) return;
+                  setPwEmail(row.email);
+                  setPwName(row.name);
+                  if (!pwPass) setPwPass(genPassword());
+                }}
+              >
+                <option value="">Pick from register…</option>
+                {staffChoices.map((e) => (
+                  <option key={e.code} value={e.code}>
+                    {e.name} · {e.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Login email
+              <input
+                type="email"
+                value={pwEmail}
+                disabled={pwBusy}
+                placeholder="staff@email.com"
+                onChange={(e) => setPwEmail(e.target.value)}
+              />
+            </label>
+            <label>
+              New password
+              <input
+                type="text"
+                value={pwPass}
+                disabled={pwBusy}
+                placeholder="At least 6 characters"
+                autoComplete="off"
+                onChange={(e) => setPwPass(e.target.value)}
+              />
+            </label>
+            <label>
+              Staff name (for email)
+              <input
+                value={pwName}
+                disabled={pwBusy}
+                placeholder="Optional"
+                onChange={(e) => setPwName(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <label className="remember-row">
+              <input
+                type="checkbox"
+                checked={pwSend}
+                disabled={pwBusy}
+                onChange={(e) => setPwSend(e.target.checked)}
+              />
+              <span>Email the new password</span>
+            </label>
+            <button
+              type="button"
+              className="btn"
+              disabled={pwBusy}
+              onClick={() => setPwPass(genPassword())}
+            >
+              Generate password
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={pwBusy}
+              onClick={() =>
+                void setPasswordFor({
+                  email: pwEmail,
+                  password: pwPass,
+                  empName: pwName || undefined,
+                  sendEmail: pwSend,
+                })
+              }
+            >
+              {pwBusy ? 'Saving…' : 'Set password'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="panel stack">
         <h3>Web attendance (phone / any browser)</h3>
@@ -38,8 +255,9 @@ export function AccessView() {
       <div className="panel stack">
         <h3>PC attendance app (light)</h3>
         <p className="muted" style={{ margin: 0 }}>
-          Small background app for staff Windows PCs. Install once as Administrator — it auto check-in / check-out
-          with no heavy UI. Punches show as Computer on Attendance.
+          Install once on the staff laptop. Enter email + password once — until uninstall it controls that PC:
+          open / unlock = sign in, lock / sleep / close = sign out. Same day return after sign-out counts as back
+          from break (keeps first in-time). Punches show as Computer on Attendance.
         </p>
         <div className="row">
           <a className="btn primary" href="/downloads/AlmahyAttendance-Setup.zip" download>
@@ -49,8 +267,8 @@ export function AccessView() {
         <ol className="muted" style={{ margin: 0, paddingLeft: '1.2rem' }}>
           <li>Download and unzip on the staff PC</li>
           <li>Right-click <strong>Install-Admin.bat</strong> → Run as administrator</li>
-          <li>Enter that staff member&apos;s desk email + password</li>
-          <li>Done — it runs hidden at every Windows login</li>
+          <li>Enter that staff member&apos;s desk email + password (saved until uninstall)</li>
+          <li>Done — hidden at every Windows login; laptop open/close drives sign in / out</li>
         </ol>
       </div>
 
@@ -66,6 +284,7 @@ export function AccessView() {
               <th>Role</th>
               <th>Link employee</th>
               <th>Status</th>
+              {canEditHr ? <th>Password</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -145,6 +364,38 @@ export function AccessView() {
                       {linked ? 'Linked' : 'Waiting'}
                     </span>
                   </td>
+                  {canEditHr ? (
+                    <td>
+                      <div className="row" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+                        <input
+                          style={{ minWidth: 110, maxWidth: 140 }}
+                          type="text"
+                          placeholder="New password"
+                          autoComplete="off"
+                          value={rowPw[u.uid] || ''}
+                          disabled={pwBusy}
+                          onChange={(e) => setRowPw((m) => ({ ...m, [u.uid]: e.target.value }))}
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={pwBusy || !u.email}
+                          onClick={() => {
+                            const pass = rowPw[u.uid]?.trim() || genPassword();
+                            setRowPw((m) => ({ ...m, [u.uid]: pass }));
+                            void setPasswordFor({
+                              email: u.email,
+                              password: pass,
+                              empName: linked?.name || u.displayName,
+                              sendEmail: true,
+                            }).then(() => setRowPw((m) => ({ ...m, [u.uid]: '' })));
+                          }}
+                        >
+                          Reset &amp; email
+                        </button>
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               );
             })}

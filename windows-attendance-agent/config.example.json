@@ -10,6 +10,8 @@
   "hideTray": true,
   "autoCheckInOnStart": true,
   "autoCheckOutOnExit": true,
+  "sessionFollowLaptop": true,
+  "resumeAfterBreak": true,
   "autoCheckOutAt": "18:15",
   "timezone": "Asia/Dubai"
 }

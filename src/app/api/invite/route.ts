@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { setEmployeePassword } from '../../../lib/adminAuth';
 
 export const runtime = 'nodejs';
 
@@ -185,17 +186,24 @@ export async function POST(req: Request) {
           { status: 400 },
         );
       }
-      const created = await createFirebaseEmailUser(email, password);
-      if (!created.ok) {
-        return NextResponse.json(
-          { ok: false, error: `Could not create login: ${created.error}` },
-          { status: 400 },
-        );
+      const adminSet = await setEmployeePassword(email, password);
+      if (adminSet.ok) {
+        accountNote = adminSet.created
+          ? 'Email/password account created.'
+          : 'Existing account password was reset.';
+      } else {
+        const created = await createFirebaseEmailUser(email, password);
+        if (!created.ok) {
+          return NextResponse.json(
+            { ok: false, error: `Could not create login: ${created.error}` },
+            { status: 400 },
+          );
+        }
+        accountNote =
+          created.uid === 'existing'
+            ? `Account already existed — password not changed (${adminSet.error}). Use Staff access → Reset password, or add FIREBASE_SERVICE_ACCOUNT_JSON.`
+            : 'Email/password account created.';
       }
-      accountNote =
-        created.uid === 'existing'
-          ? 'Account already existed — password was not changed. They can sign in with the existing password or Google.'
-          : 'Email/password account created.';
     }
 
     const { subject, text, appUrl } = buildMessage({

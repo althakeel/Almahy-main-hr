@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import {
+  applyInviteAccess,
   createStaffInvite,
   deleteInvite,
   listenInvites,
   markInviteEmailResult,
+  reopenInvite,
   revokeInvite,
 } from '../lib/firestore';
 import type { InviteRole, StaffInvite } from '../types';
@@ -92,6 +94,7 @@ export function InviteStaffPanel() {
   const [lastGmail, setLastGmail] = useState<string | null>(null);
   const [lastMailto, setLastMailto] = useState<string | null>(null);
   const [mailingId, setMailingId] = useState<string | null>(null);
+  const [applyId, setApplyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isHr) return;
@@ -221,11 +224,11 @@ export function InviteStaffPanel() {
 
   return (
     <div className="panel stack">
-      <h3>Invite staff by email</h3>
+      <h3>Admin invite</h3>
       <p className="muted">
-        Invite is saved in Firebase and emailed in the background from{' '}
-        <strong>promotion@almahy.com</strong> (no Gmail popup). Staff can still sign in with the invited
-        Google email even if mail is delayed.
+        Send an admin invite by email. Saved in Firebase and emailed in the background from{' '}
+        <strong>promotion@almahy.com</strong>. Staff create their login with that same email, then get
+        the role from this invite.
       </p>
       <div className="form-grid">
         <label>
@@ -302,6 +305,11 @@ export function InviteStaffPanel() {
         )}
       </div>
 
+      <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+        Access is stored in Firebase (invites + users roles). Google Sheet is only an optional staff register
+        import — it does not grant desk login by itself.
+      </p>
+
       {invites.length > 0 && (
         <div className="table-wrap">
           <table className="data">
@@ -345,6 +353,49 @@ export function InviteStaffPanel() {
                   <td className="muted">{i.createdAt?.slice(0, 16).replace('T', ' ')}</td>
                   <td>
                     <div className="row">
+                      {isOwner && (i.status === 'accepted' || i.status === 'pending') && (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={applyId === i.id}
+                          onClick={() => {
+                            setErr(null);
+                            setNote(null);
+                            setApplyId(i.id);
+                            void applyInviteAccess(i, user.uid)
+                              .then(() => {
+                                setNote(
+                                  `Done — ${i.email} now has ${i.role} access. If their screen still says Access pending, they should refresh the page once.`,
+                                );
+                              })
+                              .catch((e) => setErr(firestoreHint(e)))
+                              .finally(() => setApplyId(null));
+                          }}
+                        >
+                          {applyId === i.id
+                            ? 'Applying…'
+                            : i.status === 'accepted'
+                              ? 'Re-apply role'
+                              : 'Apply role'}
+                        </button>
+                      )}
+                      {isOwner && i.status === 'accepted' && (
+                        <button
+                          type="button"
+                          className="btn ghost"
+                          onClick={() => {
+                            void reopenInvite(i.email || i.id, user.uid)
+                              .then(() =>
+                                setNote(
+                                  `Invite for ${i.email} reopened as pending — they can claim it on next check.`,
+                                ),
+                              )
+                              .catch((e) => setErr(firestoreHint(e)));
+                          }}
+                        >
+                          Reopen
+                        </button>
+                      )}
                       {i.status === 'pending' && (
                         <>
                           <button

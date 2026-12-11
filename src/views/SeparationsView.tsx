@@ -44,6 +44,40 @@ const blankTermination = (empCode = '', empName = ''): Separation => ({
 
 type ApprovalKey = 'mgrApproval' | 'hrApproval' | 'gmApproval';
 
+async function sendTerminationEmail(payload: {
+  to: string;
+  empName: string;
+  empCode?: string;
+  company?: string;
+  title?: string;
+  lastDay: string;
+  reason?: string;
+  ref?: string;
+  sentBy?: string;
+}): Promise<{ sent: boolean; error?: string; gmail?: string; mailto?: string }> {
+  const r = await fetch('/api/termination-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await r.json()) as {
+    ok?: boolean;
+    sent?: boolean;
+    error?: string;
+    gmail?: string;
+    mailto?: string;
+  };
+  if (!r.ok || data.ok === false) {
+    return { sent: false, error: data.error || 'Could not send email', gmail: data.gmail, mailto: data.mailto };
+  }
+  return {
+    sent: !!data.sent,
+    error: data.sent ? undefined : data.error,
+    gmail: data.gmail,
+    mailto: data.mailto,
+  };
+}
+
 export function SeparationsView() {
   const { user, profile, isOwner, canEditHr } = useAuth();
   const { employees, separations, resignReqs, refreshResignReqs } = useData();
@@ -54,8 +88,18 @@ export function SeparationsView() {
   const [mode, setMode] = useState<'review' | 'terminate'>('review');
   const [err, setErr] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [createForm, setCreateForm] = useState(blankTermination());
+  const [createEmail, setCreateEmail] = useState('');
+  const [sendEmailOnCreate, setSendEmailOnCreate] = useState(true);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createMsg, setCreateMsg] = useState<string | null>(null);
+  const [createErr, setCreateErr] = useState<string | null>(null);
+  const [mailLinks, setMailLinks] = useState<{ gmail?: string; mailto?: string } | null>(null);
+  const [sheetEmail, setSheetEmail] = useState('');
+  const [sheetSendEmail, setSheetSendEmail] = useState(true);
 
   const pendingInbox = resignReqs.filter((s) => s.req.status === 'Submitted');
+  const createEmp = employees.find((e) => e.code === createForm.emp);
 
   const rows = useMemo(() => {
     const qq = q.toLowerCase();
@@ -70,9 +114,99 @@ export function SeparationsView() {
 
   const openTerminate = () => {
     setMode('terminate');
-    setEditing(blankTermination());
+    const row = blankTermination();
+    setEditing(row);
     setPrev(null);
     setErr(null);
+    setSheetEmail('');
+    setSheetSendEmail(true);
+  };
+
+  const canTerminate = isOwner || canEditHr;
+
+  const submitCreateTermination = async () => {
+    if (!user || !canTerminate) return;
+    if (!createForm.emp || !createForm.lastDay) {
+      setCreateErr('Employee and last working day are required');
+      return;
+    }
+    if (!createForm.reason?.trim()) {
+      setCreateErr('Termination reason is required');
+      return;
+    }
+    const empRow = employees.find((e) => e.code === createForm.emp);
+    if (!empRow) {
+      setCreateErr('Choose a current employee');
+      return;
+    }
+    const personal = createEmail.trim().toLowerCase();
+    if (sendEmailOnCreate) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personal)) {
+        setCreateErr('Enter a valid personal email to send the termination notice');
+        return;
+      }
+    }
+
+    setCreateBusy(true);
+    setCreateErr(null);
+    setCreateMsg(null);
+    setMailLinks(null);
+    try {
+      const name = profile?.displayName || profile?.email || user.email || 'HR';
+      const stamp: LeaveApproval = {
+        decision: 'Approved',
+        name,
+        at: todayISO(),
+        by: user.uid,
+      };
+      const sep: Separation = {
+        ...createForm,
+        empName: empRow.name,
+        status: 'Approved',
+        mgrApproval: stamp,
+        hrApproval: stamp,
+        gmApproval: stamp,
+        decidedAt: nowISO(),
+        decidedBy: user.uid,
+        createdAt: createForm.createdAt || nowISO(),
+        createdBy: user.uid,
+        contact: createForm.contact || empRow.mob_p || empRow.mob_c,
+      };
+      await saveSeparation(sep, user.uid, null);
+      await applyExitIfNeeded(sep);
+
+      let msg = 'Termination saved.';
+      let links: { gmail?: string; mailto?: string } | null = null;
+      if (sendEmailOnCreate && personal) {
+        const mail = await sendTerminationEmail({
+          to: personal,
+          empName: empRow.name,
+          empCode: empRow.code,
+          company: empRow.work || empRow.spons,
+          title: empRow.title,
+          lastDay: sep.lastDay,
+          reason: sep.reason,
+          ref: sep.ref,
+          sentBy: name,
+        });
+        if (mail.sent) {
+          msg = `Termination saved. Notice sent to ${personal}.`;
+        } else {
+          msg = `Termination saved. Email not sent automatically${mail.error ? `: ${mail.error}` : ''}.`;
+          links = { gmail: mail.gmail, mailto: mail.mailto };
+        }
+      }
+
+      setCreateForm(blankTermination());
+      setCreateEmail('');
+      setSendEmailOnCreate(true);
+      setCreateMsg(msg);
+      setMailLinks(links);
+    } catch (e) {
+      setCreateErr(e instanceof Error ? e.message : 'Could not save termination');
+    } finally {
+      setCreateBusy(false);
+    }
   };
 
   const openReview = (s: Separation, p: Separation | null = null) => {
@@ -80,6 +214,9 @@ export function SeparationsView() {
     setEditing(s);
     setPrev(p);
     setErr(null);
+    const emp = employees.find((e) => e.code === s.emp);
+    setSheetEmail(emp?.mail_p || emp?.mail_c || '');
+    setSheetSendEmail(s.kind === 'Termination');
   };
 
   const sepEmp = editing ? employees.find((e) => e.code === editing.emp) : undefined;
@@ -185,11 +322,11 @@ export function SeparationsView() {
     }
 
     if (s.kind === 'Termination') {
-      if (!isOwner) {
-        setErr('Only the Owner can terminate employment directly');
+      if (!canTerminate) {
+        setErr('HR or Owner can terminate employment');
         return;
       }
-      const name = profile?.displayName || profile?.email || user.email || 'Owner';
+      const name = profile?.displayName || profile?.email || user.email || 'HR';
       const stamp: LeaveApproval = {
         decision: 'Approved',
         name,
@@ -259,9 +396,41 @@ export function SeparationsView() {
     if (!s.createdAt) s.createdAt = nowISO();
     if (!s.createdBy) s.createdBy = user.uid;
 
+    if (s.kind === 'Termination' && sheetSendEmail) {
+      const personal = sheetEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personal)) {
+        setErr('Enter a valid personal email to send the termination notice');
+        return;
+      }
+    }
+
     setErr(null);
     await saveSeparation(s, user.uid, prev);
     await applyExitIfNeeded(s);
+
+    if (s.kind === 'Termination' && sheetSendEmail) {
+      const empRow = employees.find((e) => e.code === s.emp);
+      const personal = sheetEmail.trim().toLowerCase();
+      const mail = await sendTerminationEmail({
+        to: personal,
+        empName: s.empName || empRow?.name || '',
+        empCode: empRow?.code,
+        company: empRow?.work || empRow?.spons,
+        title: empRow?.title,
+        lastDay: s.lastDay,
+        reason: s.reason,
+        ref: s.ref,
+        sentBy: profile?.displayName || profile?.email || user.email || 'Owner',
+      });
+      if (!mail.sent) {
+        setCreateMsg(
+          `Termination saved. Email not sent automatically${mail.error ? `: ${mail.error}` : ''}.`,
+        );
+        setMailLinks({ gmail: mail.gmail, mailto: mail.mailto });
+      } else {
+        setCreateMsg(`Termination saved. Notice sent to ${personal}.`);
+      }
+    }
 
     if (s.fromReq) {
       const [uid, reqId] = s.fromReq.replace('portal/', '').split('/sep/');
@@ -326,15 +495,138 @@ export function SeparationsView() {
             Resignations &amp; terminations
           </h1>
           <p className="muted" style={{ margin: '0.35rem 0 0' }}>
-            Staff resignations follow Manager → HR → Owner. Terminate and delete are Owner-only — no HR step.
+            Create terminations below. Resignations follow Manager → HR → Owner. Delete stays Owner-only.
           </p>
         </div>
-        {isOwner && (
-          <button type="button" className="btn danger" onClick={openTerminate}>
-            Terminate staff
+        {canTerminate && (
+          <button type="button" className="btn" onClick={openTerminate}>
+            Open full form
           </button>
         )}
       </div>
+
+      {canTerminate && (
+        <div className="panel stack" id="create-termination">
+          <h3 style={{ margin: 0 }}>Create termination</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            Marks the employee as Left / Terminated and can email the notice to their personal address.
+          </p>
+          {createErr ? (
+            <div className="error-box" role="alert">
+              {createErr}
+            </div>
+          ) : null}
+          {createMsg ? (
+            <div className="ok" role="status">
+              {createMsg}
+              {mailLinks?.gmail || mailLinks?.mailto ? (
+                <span className="row" style={{ marginTop: '0.5rem', gap: '0.5rem' }}>
+                  {mailLinks.gmail ? (
+                    <a className="btn" href={mailLinks.gmail} target="_blank" rel="noreferrer">
+                      Open in Gmail
+                    </a>
+                  ) : null}
+                  {mailLinks.mailto ? (
+                    <a className="btn" href={mailLinks.mailto}>
+                      Open mail app
+                    </a>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="form-grid">
+            <label>
+              Employee
+              <select
+                value={createForm.emp}
+                disabled={createBusy}
+                onChange={(e) => {
+                  const emp = employees.find((x) => x.code === e.target.value);
+                  setCreateForm({
+                    ...createForm,
+                    emp: e.target.value,
+                    empName: emp?.name || '',
+                    contact: emp?.mob_p || emp?.mob_c || createForm.contact,
+                  });
+                  setCreateEmail(emp?.mail_p || '');
+                }}
+              >
+                <option value="">Select…</option>
+                {employees
+                  .filter((e) => !e.archived && e.cat !== 'Left')
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((e) => (
+                    <option key={e.code} value={e.code}>
+                      {e.name} ({e.code})
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Last working day
+              <input
+                type="date"
+                value={createForm.lastDay}
+                disabled={createBusy}
+                onChange={(e) => setCreateForm({ ...createForm, lastDay: e.target.value })}
+              />
+            </label>
+            <label>
+              Personal email
+              <input
+                type="email"
+                value={createEmail}
+                disabled={createBusy}
+                placeholder={createEmp ? 'Personal email for notice' : 'Select employee first'}
+                onChange={(e) => setCreateEmail(e.target.value)}
+              />
+            </label>
+            <label>
+              Contact number
+              <input
+                value={createForm.contact || ''}
+                disabled={createBusy}
+                onChange={(e) => setCreateForm({ ...createForm, contact: e.target.value })}
+              />
+            </label>
+          </div>
+          {createEmp ? (
+            <p className="muted" style={{ margin: 0 }}>
+              {createEmp.title || '—'} · {createEmp.work || createEmp.spons || '—'}
+              {createEmp.mail_p ? ` · record personal: ${createEmp.mail_p}` : ' · no personal email on file'}
+            </p>
+          ) : null}
+          <label>
+            Reason (required)
+            <textarea
+              value={createForm.reason || ''}
+              disabled={createBusy}
+              rows={3}
+              onChange={(e) => setCreateForm({ ...createForm, reason: e.target.value })}
+            />
+          </label>
+          <label className="remember-row">
+            <input
+              type="checkbox"
+              checked={sendEmailOnCreate}
+              disabled={createBusy}
+              onChange={(e) => setSendEmailOnCreate(e.target.checked)}
+            />
+            <span>Send termination notice to personal email</span>
+          </label>
+          <div className="row">
+            <button
+              type="button"
+              className="btn danger"
+              disabled={createBusy}
+              onClick={() => void submitCreateTermination()}
+            >
+              {createBusy ? 'Saving…' : 'Confirm termination'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {pendingInbox.length > 0 && (
         <div className="panel stack">
@@ -500,7 +792,7 @@ export function SeparationsView() {
                     </button>
                   </>
                 )}
-                {editing.kind === 'Termination' && isOwner && (
+                {editing.kind === 'Termination' && canTerminate && (
                   <button type="button" className="btn danger" onClick={() => void persist()}>
                     Confirm termination
                   </button>
@@ -553,7 +845,11 @@ export function SeparationsView() {
                         ...editing,
                         emp: e.target.value,
                         empName: emp?.name || '',
+                        contact: editing.contact || emp?.mob_p || emp?.mob_c || '',
                       });
+                      if (editing.kind === 'Termination') {
+                        setSheetEmail(emp?.mail_p || '');
+                      }
                     }}
                   >
                     <option value="">Select…</option>
@@ -584,6 +880,10 @@ export function SeparationsView() {
                     <div>
                       <span>Status</span>
                       <strong>{sepEmp.cat}</strong>
+                    </div>
+                    <div>
+                      <span>Personal email</span>
+                      <strong>{sepEmp.mail_p || '—'}</strong>
                     </div>
                   </div>
                 )}
@@ -667,8 +967,25 @@ export function SeparationsView() {
 
               {editing.kind === 'Termination' && (
                 <section className="leave-sec">
-                  <h3>3. Effect</h3>
-                  <p className="leave-decl">
+                  <h3>3. Personal email notice</h3>
+                  <label>
+                    Send to personal email
+                    <input
+                      type="email"
+                      value={sheetEmail}
+                      onChange={(e) => setSheetEmail(e.target.value)}
+                      placeholder="name@example.com"
+                    />
+                  </label>
+                  <label className="remember-row" style={{ marginTop: '0.75rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={sheetSendEmail}
+                      onChange={(e) => setSheetSendEmail(e.target.checked)}
+                    />
+                    <span>Email termination notice to this address</span>
+                  </label>
+                  <p className="leave-decl" style={{ marginTop: '1rem' }}>
                     Confirming termination marks this employee as <strong>Left</strong> with reason{' '}
                     <strong>Terminated</strong> on the last working day above. This action is Owner-only
                     and does not wait for manager or HR approval.

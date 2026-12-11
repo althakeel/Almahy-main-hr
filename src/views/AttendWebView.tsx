@@ -11,6 +11,8 @@ import {
 import type { AttMonth, PortalDoc } from '../types';
 import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO } from '../lib/dates';
+import { BrandLogo } from '../components/BrandLogo';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 
 export function AttendWebView() {
   const {
@@ -32,6 +34,7 @@ export function AttendWebView() {
   const [punchMsg, setPunchMsg] = useState<string | null>(null);
   const [punchErr, setPunchErr] = useState<string | null>(null);
   const [clock, setClock] = useState(nowHM());
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const today = todayISO();
   const ym = today.slice(0, 7);
@@ -117,9 +120,7 @@ export function AttendWebView() {
     return (
       <div className="attend-web">
         <div className="attend-web-card stack" style={{ textAlign: 'center' }}>
-          <div className="connecting-pulse" aria-hidden>
-            A
-          </div>
+          <BrandLogo size="md" />
           <p className="page-kicker page-kicker--on-light">Almahy Attendance</p>
           <p className="muted">{error || 'Connecting…'}</p>
         </div>
@@ -131,12 +132,10 @@ export function AttendWebView() {
     return (
       <div className="attend-web">
         <div className="attend-web-card stack">
-          <div className="brand-lockup">
-            <div className="brand-mark" aria-hidden>
-              A
-            </div>
+          <div className="brand-lockup brand-lockup--logo">
+            <BrandLogo size="md" />
             <div>
-              <p className="page-kicker page-kicker--on-light">Almahy Legal</p>
+              <p className="page-kicker page-kicker--on-light">Al Mahy Legal Service</p>
               <h1 className="gate-title" style={{ fontSize: '1.75rem' }}>
                 Web attendance
               </h1>
@@ -174,7 +173,9 @@ export function AttendWebView() {
           <button type="button" className="btn primary" disabled={busy} onClick={() => void doEmailSignIn()}>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => void doGoogle()}>
+          <button type="button" className="btn btn-google" disabled={busy} onClick={() => void doGoogle()}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/google-g.png" alt="" className="btn-google-icon" />
             Continue with Google
           </button>
           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
@@ -197,10 +198,22 @@ export function AttendWebView() {
           <p className="lead">
             Signed in as <strong>{user.email}</strong>. Ask HR to grant staff access and link your employee record.
           </p>
-          <button type="button" className="btn" onClick={() => void logout()}>
+          <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>
             Sign out
           </button>
         </div>
+        <ConfirmDialog
+          open={confirmLogout}
+          title="Sign out?"
+          body="You will need to sign in again to use web attendance."
+          confirmLabel="Sign out"
+          danger
+          onCancel={() => setConfirmLogout(false)}
+          onConfirm={() => {
+            setConfirmLogout(false);
+            void logout();
+          }}
+        />
       </div>
     );
   }
@@ -281,11 +294,23 @@ export function AttendWebView() {
           <a className="btn" href="/#portal">
             Open staff desk
           </a>
-          <button type="button" className="btn" onClick={() => void logout()}>
+          <button type="button" className="btn" onClick={() => setConfirmLogout(true)}>
             Sign out
           </button>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Sign out?"
+        body="You will need to sign in again to use web attendance."
+        confirmLabel="Sign out"
+        danger
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void logout();
+        }}
+      />
     </div>
   );
 }
