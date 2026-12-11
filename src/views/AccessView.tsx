@@ -266,9 +266,9 @@ export function AccessView() {
         </div>
         <ol className="muted" style={{ margin: 0, paddingLeft: '1.2rem' }}>
           <li>Download and unzip on the staff PC</li>
-          <li>Right-click <strong>Install-Admin.bat</strong> → Run as administrator</li>
-          <li>Enter that staff member&apos;s desk email + password (saved until uninstall)</li>
-          <li>Done — hidden at every Windows login; laptop open/close drives sign in / out</li>
+          <li>Right-click <strong>Install-Admin.bat</strong> → Run as administrator (installs the EXE for the whole PC)</li>
+          <li>Enter that staff member&apos;s desk email + password once (saved until uninstall)</li>
+          <li>Done — EXE runs hidden at every login and controls open / lock / sleep / close</li>
         </ol>
       </div>
 

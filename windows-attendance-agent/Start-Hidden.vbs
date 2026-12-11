@@ -1,5 +1,11 @@
-' Launch Almahy Attendance without a console window
+' Launch Almahy Attendance EXE hidden (fallback to .ps1 only if EXE missing)
 Set sh = CreateObject("WScript.Shell")
-dir = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
+Set fso = CreateObject("Scripting.FileSystemObject")
+dir = fso.GetParentFolderName(WScript.ScriptFullName)
+exe = dir & "\AlmahyAttendance.exe"
 ps1 = dir & "\AlmahyAttendance.ps1"
-sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps1 & """", 0, False
+If fso.FileExists(exe) Then
+  sh.Run """" & exe & """", 0, False
+ElseIf fso.FileExists(ps1) Then
+  sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps1 & """", 0, False
+End If

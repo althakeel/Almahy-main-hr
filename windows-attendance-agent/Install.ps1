@@ -81,6 +81,11 @@ try {
   Write-Host "Installing Almahy Attendance → $Dest"
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 
+  $exeSrc = Join-Path $Source 'AlmahyAttendance.exe'
+  if (-not (Test-Path $exeSrc)) {
+    throw 'AlmahyAttendance.exe is missing from the installer folder. Use AlmahyAttendance-Setup.zip (includes the EXE).'
+  }
+
   $files = @(
     'AlmahyAttendance.exe',
     'AlmahyAttendance.ps1',
@@ -112,8 +117,8 @@ try {
     }
   }
 
-  if (-not (Test-Path $exe) -and -not (Test-Path $vbs)) {
-    throw 'AlmahyAttendance.exe not found. Build it first (Build-Exe.ps1), then install again.'
+  if (-not (Test-Path $exe)) {
+    throw 'AlmahyAttendance.exe failed to copy. Re-download the setup zip and run Install-Admin.bat again.'
   }
 
   # Load / update config credentials
@@ -148,12 +153,14 @@ try {
     throw 'Quiet install needs -Email and -Password when config is not ready.'
   }
 
-  # Force background employee defaults
+  # Force background employee defaults — EXE controls this laptop until uninstall
   $cfg | Add-Member mode 'employee' -Force
   $cfg | Add-Member silent $true -Force
   $cfg | Add-Member hideTray $true -Force
   $cfg | Add-Member autoCheckInOnStart $true -Force
   $cfg | Add-Member autoCheckOutOnExit $true -Force
+  $cfg | Add-Member sessionFollowLaptop $true -Force
+  $cfg | Add-Member resumeAfterBreak $true -Force
   if (-not $cfg.PSObject.Properties['autoCheckOutAt'] -or -not $cfg.autoCheckOutAt) {
     $cfg | Add-Member autoCheckOutAt '18:15' -Force
   }
@@ -161,16 +168,9 @@ try {
 
   ($cfg | ConvertTo-Json -Depth 6) | Set-Content -Path $cfgDest -Encoding UTF8
 
-  # Startup registration
-  if (Test-Path $exe) {
-    $cmd = "`"$exe`""
-    $launchExe = $exe
-    $launchArgs = ''
-  } else {
-    $cmd = "wscript.exe `"$vbs`""
-    $launchExe = 'wscript.exe'
-    $launchArgs = "`"$vbs`""
-  }
+  # Always register and launch the EXE (full laptop control)
+  $cmd = "`"$exe`""
+  $launchExe = $exe
 
   New-Item -Path $RunKey -Force | Out-Null
   Set-ItemProperty -Path $RunKey -Name $RunName -Value $cmd
@@ -178,41 +178,38 @@ try {
   if ($ScheduledTask -and $IsAdmin) {
     $taskName = 'AlmahyAttendance'
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-    if ($launchArgs) {
-      $action = New-ScheduledTaskAction -Execute $launchExe -Argument $launchArgs
-    } else {
-      $action = New-ScheduledTaskAction -Execute $launchExe
-    }
+    $action = New-ScheduledTaskAction -Execute $launchExe -WorkingDirectory $Dest
     $trigger = New-ScheduledTaskTrigger -AtLogOn
-    $principal = New-ScheduledTaskPrincipal -GroupId 'Users' -RunLevel Highest
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
-    Write-Host "Scheduled task '$taskName' registered (runs at logon)."
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+    $principal = New-ScheduledTaskPrincipal -GroupId 'Users' -RunLevel Limited
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+    Write-Host "Scheduled task '$taskName' registered (EXE at every logon)."
   }
 
-  Write-Host "Startup set: $RunKey\$RunName"
+  Write-Host "Startup set: $RunKey\$RunName → $exe"
 
-  # Stop any old instance, then start hidden in background
+  # Stop any old instance, then start EXE hidden
   Get-Process -Name 'AlmahyAttendance' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 400
 
   if (-not $NoStart) {
-    if (Test-Path $exe) {
-      Start-Process -FilePath $exe -WorkingDirectory $Dest -WindowStyle Hidden
-    } else {
-      Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$vbs`"" -WorkingDirectory $Dest -WindowStyle Hidden
-    }
-    Write-Host 'Agent started in the background.'
+    Start-Process -FilePath $exe -WorkingDirectory $Dest -WindowStyle Hidden
+    Write-Host 'EXE started — controlling this laptop in the background.'
   }
 
+  $scope = if ($AllUsers) { 'All users on this PC (Program Files)' } else { 'This Windows user' }
   $msg = @"
-Almahy Attendance is installed and running in the background.
+Almahy Attendance EXE is installed and controlling this laptop.
 
 Folder: $Dest
-Login: $($cfg.email)
-Auto check-in: on Windows login
-Auto check-out: $($cfg.autoCheckOutAt) Dubai + on logoff
+Scope: $scope
+Login saved: $($cfg.email)
+Open / unlock laptop → sign in
+Lock / sleep / close → sign out
+Same-day return → back from break
+Also signs out at $($cfg.autoCheckOutAt) Dubai
 
-Staff do not need to open anything.
+Runs hidden until you uninstall. Staff do not open anything.
 "@
   Show-Info $msg
   Write-Host 'Done.'
