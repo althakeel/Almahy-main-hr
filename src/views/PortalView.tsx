@@ -137,14 +137,12 @@ export function PortalView() {
       const res = await fetch('/api/staff-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(
-          codeChoice === 'password' ? { code, clear: true } : { code, pin: myPin },
-        ),
+        body: JSON.stringify({ code, pin: myPin }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the code');
       setMyPin('');
-      setPinNote(codeChoice === 'password' ? 'Sign in with your password.' : 'Code saved.');
+      setPinNote('Code saved.');
     } catch (e) {
       setPinNote(e instanceof Error ? e.message : 'Could not save the code');
     } finally {
