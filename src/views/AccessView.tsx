@@ -51,6 +51,7 @@ export function AccessView() {
   const [pwLinks, setPwLinks] = useState<{ gmail?: string; mailto?: string } | null>(null);
   const [rowPw, setRowPw] = useState<Record<string, string>>({});
   const [rowPin, setRowPin] = useState<Record<string, string>>({});
+  const [rowPinSaved, setRowPinSaved] = useState<Record<string, string>>({});
 
   const withoutAccess = employees.filter(
     (e) => !e.archived && (e.cat === 'Active' || e.cat === 'Remote Contract') && !e.uid,
@@ -153,6 +154,7 @@ export function AccessView() {
       const data = (await res.json()) as { ok?: boolean; error?: string; emailed?: boolean };
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the code');
       setPwNote(data.emailed ? `4-digit code saved for ${name} and emailed.` : data.error || `4-digit code saved for ${name}.`);
+      setRowPinSaved((m) => ({ ...m, [code]: data.emailed ? 'Saved and emailed' : 'Saved' }));
       return true;
     } catch (e) {
       setPwErr(e instanceof Error ? e.message : 'Could not save the code');
@@ -546,8 +548,11 @@ export function AccessView() {
                             });
                           }}
                         >
-                          Set code
+                          {pwBusy ? 'Saving…' : 'Set code'}
                         </button>
+                        <span className="muted" style={{ fontSize: '0.75rem' }}>
+                          {rowPinSaved[linked?.code || ''] || (linked?.pinSet ? 'Code is set' : 'No code yet')}
+                        </span>
                       </div>
                     ) : (
                       linked?.pinSet ? 'Set' : '—'
