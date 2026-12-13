@@ -50,6 +50,7 @@ export function AccessView() {
   const [pwErr, setPwErr] = useState<string | null>(null);
   const [pwLinks, setPwLinks] = useState<{ gmail?: string; mailto?: string } | null>(null);
   const [rowPw, setRowPw] = useState<Record<string, string>>({});
+  const [rowPin, setRowPin] = useState<Record<string, string>>({});
 
   const withoutAccess = employees.filter(
     (e) => !e.archived && (e.cat === 'Active' || e.cat === 'Remote Contract') && !e.uid,
@@ -125,6 +126,37 @@ export function AccessView() {
       setPwPin('');
     } catch (e) {
       setPwErr(e instanceof Error ? e.message : 'Could not save the code');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const setRowCode = async (code: string, pin: string, name: string): Promise<boolean> => {
+    setPwErr(null);
+    setPwNote(null);
+    if (!code) {
+      setPwErr('Link the staff member before setting a 4-digit code');
+      return false;
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      setPwErr('The code must be 4 digits');
+      return false;
+    }
+    setPwBusy(true);
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/staff-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
+        body: JSON.stringify({ code, pin, email: true }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; emailed?: boolean };
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the code');
+      setPwNote(data.emailed ? `4-digit code saved for ${name} and emailed.` : data.error || `4-digit code saved for ${name}.`);
+      return true;
+    } catch (e) {
+      setPwErr(e instanceof Error ? e.message : 'Could not save the code');
+      return false;
     } finally {
       setPwBusy(false);
     }
@@ -488,7 +520,39 @@ export function AccessView() {
                       {linked ? 'Linked' : 'Waiting'}
                     </span>
                   </td>
-                  <td>{linked?.pinSet ? 'Set' : '—'}</td>
+                  <td>
+                    {canEditHr ? (
+                      <div className="row" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+                        <input
+                          style={{ width: 88 }}
+                          inputMode="numeric"
+                          maxLength={4}
+                          placeholder={linked?.pinSet ? 'New code' : '4 digits'}
+                          autoComplete="off"
+                          value={rowPin[u.uid] || ''}
+                          disabled={pwBusy || !linked}
+                          onChange={(e) =>
+                            setRowPin((m) => ({ ...m, [u.uid]: e.target.value.replace(/\D/g, '').slice(0, 4) }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={pwBusy || !linked || (rowPin[u.uid] || '').length !== 4}
+                          onClick={() => {
+                            const pin = rowPin[u.uid] || '';
+                            void setRowCode(linked?.code || '', pin, linked?.name || u.email).then((ok) => {
+                              if (ok) setRowPin((m) => ({ ...m, [u.uid]: '' }));
+                            });
+                          }}
+                        >
+                          Set code
+                        </button>
+                      </div>
+                    ) : (
+                      linked?.pinSet ? 'Set' : '—'
+                    )}
+                  </td>
                   {canEditHr ? (
                     <td>
                       <div className="row" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
