@@ -104,22 +104,33 @@ export function PortalView() {
 
   const saveLoginCode = async () => {
     const code = (sum?.code || sum?.emp || '').trim();
-    if (!user || !code) {
+    if (!user) return;
+    if (!code && codeChoice !== 'password') {
       setPinNote('HR has not linked your staff ID yet.');
+      return;
+    }
+    if (codeChoice === 'password' && !code && !user.email) {
+      setPinNote('This sign-in has no email, so a password cannot be emailed.');
       return;
     }
     setPinBusy(true);
     setPinNote(null);
     try {
-      if (codeChoice === 'email') {
+      if (codeChoice === 'email' || codeChoice === 'password') {
         const res = await fetch('/api/staff-reset', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: code, kind: 'pin' }),
+          body: JSON.stringify({ id: codeChoice === 'password' ? code || user.email || '' : code, kind: codeChoice === 'password' ? 'password' : 'pin' }),
         });
-        const data = (await res.json()) as { ok?: boolean; error?: string; email?: string };
+        const data = (await res.json()) as { ok?: boolean; error?: string; email?: string; via?: string };
         if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the email');
-        setPinNote(`A new 4-digit code was emailed to ${data.email}.`);
+        setPinNote(
+          codeChoice === 'password'
+            ? data.via === 'link'
+              ? `A password reset link was emailed to ${data.email}. Open it and choose a new password.`
+              : `A new password was emailed to ${data.email}.`
+            : `A new 4-digit code was emailed to ${data.email}.`,
+        );
         return;
       }
       const token = await user.getIdToken();
@@ -554,7 +565,11 @@ export function PortalView() {
         </div>
       </div>
 
-      <div className="panel">
+      <div className="panel stack">
+        <h3 style={{ margin: 0 }}>Reset password</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Email a new desk password to {sum?.email || user?.email || 'your staff email'}.
+        </p>
         <div className="row" style={{ alignItems: 'flex-end', gap: '0.6rem', flexWrap: 'wrap' }}>
           <label style={{ flex: '1 1 140px', margin: 0 }}>
             Sign in
@@ -562,9 +577,9 @@ export function PortalView() {
               value={codeChoice}
               onChange={(v) => setCodeChoice(v as 'password' | 'pin' | 'email')}
               options={[
-                { value: 'password', label: 'Password' },
-                { value: 'pin', label: 'Code' },
-                { value: 'email', label: 'Email / ID' },
+                { value: 'password', label: 'Reset password' },
+                { value: 'pin', label: '4-digit code' },
+                { value: 'email', label: 'Email me a code' },
               ]}
             />
           </label>
@@ -586,7 +601,7 @@ export function PortalView() {
             disabled={pinBusy || (codeChoice === 'pin' && myPin.length !== 4)}
             onClick={() => void saveLoginCode()}
           >
-            {pinBusy ? 'Saving…' : 'Save'}
+            {pinBusy ? 'Sending…' : codeChoice === 'password' ? 'Email new password' : 'Save'}
           </button>
         </div>
         {pinNote ? <p className="muted" style={{ margin: '0.45rem 0 0' }}>{pinNote}</p> : null}

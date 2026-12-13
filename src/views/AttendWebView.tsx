@@ -81,12 +81,14 @@ export function AttendWebView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: (signAs === 'id' ? staffCode : email).trim(), kind }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string; email?: string };
+      const data = (await res.json()) as { ok?: boolean; error?: string; email?: string; via?: string };
       if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the email');
       setForgotNote(
         kind === 'pin'
           ? `A new 4-digit code was emailed to ${data.email}.`
-          : `A new password was emailed to ${data.email}.`,
+          : data.via === 'link'
+            ? `A password reset link was emailed to ${data.email}. Open it and choose a new password.`
+            : `A new password was emailed to ${data.email}.`,
       );
     } catch (e) {
       setForgotNote(e instanceof Error ? e.message : 'Could not send the email');

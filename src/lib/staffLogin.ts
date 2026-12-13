@@ -49,14 +49,31 @@ export async function findStaffForReset(
   const byCode = await findStaff(raw);
   if (byCode?.email) return { code: byCode.code, name: byCode.name, email: byCode.email };
   const want = raw.toLowerCase();
+  const auth = await getAdminAuth();
+  if (auth && want.includes('@')) {
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const emps = await getFirestore().collection('employees').get();
+    for (const row of emps.docs) {
+      const data = row.data() as StaffRow;
+      if (data.archived) continue;
+      const emails = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+      if (!emails.includes(want)) continue;
+      const email = emailOf(data);
+      if (!email) continue;
+      return { code: data.code || row.id, name: data.name || '', email };
+    }
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(want)) return { code: '', name: '', email: want };
+  }
   const hit = cachedStaff().find((e) => {
     const emails = `${e.mail_c || ''} ${e.mail_p || ''}`.toLowerCase();
     return emails.includes(want);
   });
-  if (!hit) return null;
-  const email = emailOf(hit);
-  if (!email) return null;
-  return { code: hit.code || '', name: hit.name || '', email };
+  if (hit) {
+    const email = emailOf(hit);
+    if (email) return { code: hit.code || '', name: hit.name || '', email };
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(want)) return { code: '', name: '', email: want };
+  return null;
 }
 
 export async function findStaff(code: string): Promise<{ code: string; name: string; email: string; pinHash: string } | null> {
