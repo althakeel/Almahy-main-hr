@@ -922,6 +922,19 @@ select option {
   color: var(--ink);
 }
 
+.field-select-sub {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.field-select-empty {
+  padding: 0.55rem 0.7rem;
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+}
+
 input:focus,
 select:focus,
 textarea:focus {

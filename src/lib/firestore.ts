@@ -406,14 +406,14 @@ export async function updateStaffResignation(
 }
 
 export async function listAllStaffResignations(): Promise<
-  { uid: string; empName: string; empId?: string; req: StaffResignation }[]
+  { uid: string; empName: string; empId?: string; email?: string; req: StaffResignation }[]
 > {
   const users = await getDocs(collection(db, 'users'));
   const candidates = users.docs.filter((u) => {
     const role = (u.data() as UserProfile).role;
     return role === 'employee' || role === 'hr';
   });
-  const out: { uid: string; empName: string; empId?: string; req: StaffResignation }[] = [];
+  const out: { uid: string; empName: string; empId?: string; email?: string; req: StaffResignation }[] = [];
   const chunk = 8;
   for (let i = 0; i < candidates.length; i += chunk) {
     const slice = candidates.slice(i, i + chunk);
@@ -422,13 +422,17 @@ export async function listAllStaffResignations(): Promise<
         const uid = u.id;
         const profile = u.data() as UserProfile;
         const reqs = await getDocs(collection(db, 'portal', uid, 'sep'));
-        const rows: { uid: string; empName: string; empId?: string; req: StaffResignation }[] = [];
+        const rows: { uid: string; empName: string; empId?: string; email?: string; req: StaffResignation }[] = [];
         for (const r of reqs.docs) {
           const req = { id: r.id, ...(r.data() as StaffResignation) };
           if (req.status === 'Submitted' || req.status === 'In review') {
             rows.push({
               uid,
-              empName: req.empName || profile.displayName || profile.email,
+              empName:
+                (req.empName && !req.empName.includes('@') ? req.empName : '') ||
+                (profile.displayName && !profile.displayName.includes('@') ? profile.displayName : '') ||
+                'Staff',
+              email: profile.email,
               empId: req.empCode,
               req,
             });
@@ -696,13 +700,15 @@ export async function correctAttendance(
   });
 }
 
-export async function listAllStaffRequests(): Promise<{ uid: string; empName: string; empId?: string; req: StaffRequest }[]> {
+export async function listAllStaffRequests(): Promise<
+  { uid: string; empName: string; empId?: string; email?: string; req: StaffRequest }[]
+> {
   const users = await getDocs(collection(db, 'users'));
   const candidates = users.docs.filter((u) => {
     const role = (u.data() as UserProfile).role;
     return role === 'employee' || role === 'hr';
   });
-  const out: { uid: string; empName: string; empId?: string; req: StaffRequest }[] = [];
+  const out: { uid: string; empName: string; empId?: string; email?: string; req: StaffRequest }[] = [];
   // Parallel reads (bounded) — much faster than sequential per-user queries
   const chunk = 8;
   for (let i = 0; i < candidates.length; i += chunk) {
@@ -712,11 +718,20 @@ export async function listAllStaffRequests(): Promise<{ uid: string; empName: st
         const uid = u.id;
         const profile = u.data() as UserProfile;
         const reqs = await getDocs(collection(db, 'portal', uid, 'req'));
-        const rows: { uid: string; empName: string; empId?: string; req: StaffRequest }[] = [];
+        const rows: { uid: string; empName: string; empId?: string; email?: string; req: StaffRequest }[] = [];
         for (const r of reqs.docs) {
           const req = { id: r.id, ...(r.data() as StaffRequest) };
-          if (req.status === 'Submitted' || req.status === 'In review') {
-            rows.push({ uid, empName: profile.displayName || profile.email, empId: undefined, req });
+          const staffCancelled = req.status === 'Cancelled' && (req.hrNote || '').includes('Employee cancelled');
+          if (req.status === 'Submitted' || req.status === 'In review' || staffCancelled) {
+            const named = req.empName && !req.empName.includes('@') ? req.empName : '';
+            const profileName = profile.displayName && !profile.displayName.includes('@') ? profile.displayName : '';
+            rows.push({
+              uid,
+              empName: named || profileName || 'Staff',
+              empId: undefined,
+              email: profile.email,
+              req,
+            });
           }
         }
         return rows;

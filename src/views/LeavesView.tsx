@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { addDays, format, parseISO } from 'date-fns';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { SideSheet } from '../components/SideSheet';
@@ -19,6 +20,7 @@ import {
 import { deleteLeave, saveLeave, updateStaffRequest } from '../lib/firestore';
 import { todayISO, nowISO } from '../lib/dates';
 import { downloadLeavePdf } from '../lib/pdfLeave';
+import { EmployeePicker } from '../components/EmployeePicker';
 
 const blank = (empCode = '', empName = ''): Leave => ({
   ref: makeLeaveRef(),
@@ -45,7 +47,7 @@ export function LeavesView({
   onFocusHandled?: () => void;
 }) {
   const { user, profile, isOwner, canEditHr } = useAuth();
-  const { employees, leaves, config, staffReqs, refreshStaffReqs } = useData();
+  const { employees, leaves, config, staffReqs, users, refreshStaffReqs } = useData();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [year, setYear] = useState(String(todayISO().slice(0, 4)));
@@ -263,10 +265,12 @@ export function LeavesView({
         l.decidedBy = l.decidedBy || user.uid;
       }
     }
-    const v = validate(l);
-    if (v) {
-      setErr(v);
-      return;
+    if (statusOverride !== 'Cancelled') {
+      const v = validate(l);
+      if (v) {
+        setErr(v);
+        return;
+      }
     }
     setErr(null);
     const coverOnLeave = l.cover
@@ -295,9 +299,19 @@ export function LeavesView({
       const [uid, reqId] = l.fromReq.replace('portal/', '').split('/req/');
       if (uid && reqId) {
         await updateStaffRequest(uid, reqId, {
-          status: l.status === 'Approved' ? 'Approved' : l.status === 'Rejected' ? 'Rejected' : 'In review',
+          status:
+            l.status === 'Approved'
+              ? 'Approved'
+              : l.status === 'Rejected'
+                ? 'Rejected'
+                : l.status === 'Cancelled'
+                  ? 'Cancelled'
+                  : 'In review',
           leaveRef: l.ref,
           decidedAt: nowISO(),
+          mgrApproval: l.mgrApproval,
+          hrApproval: l.hrApproval,
+          gmApproval: l.gmApproval,
         });
         await refreshStaffReqs();
       }
@@ -313,6 +327,94 @@ export function LeavesView({
       })()
     : null;
 
+  const personName = (name?: string, email?: string) => {
+    if (name && !name.includes('@')) return name;
+    return email || name || '';
+  };
+
+  const withApprovers = (src: Leave): Leave => {
+    const emp = employees.find((e) => e.code === src.emp);
+    const manager = emp?.managerCode ? employees.find((e) => e.code === emp.managerCode) : undefined;
+    const hr = emp?.hrCode ? employees.find((e) => e.code === emp.hrCode) : undefined;
+    const owner = users.find((u) => u.role === 'owner');
+    const approved = src.status === 'Approved';
+    const fill = (
+      ap: Leave['mgrApproval'],
+      fallback: string,
+    ): Leave['mgrApproval'] => {
+      if (ap?.decision === 'Rejected') return ap;
+      if (!approved && ap?.decision !== 'Approved') return ap;
+      return {
+        decision: 'Approved',
+        name: personName(ap?.name, undefined) || fallback,
+        at: ap?.at || src.decidedAt || src.updatedAt,
+        by: ap?.by || src.decidedBy,
+      };
+    };
+    return {
+      ...src,
+      mgrApproval: fill(src.mgrApproval, manager?.name || ''),
+      hrApproval: fill(src.hrApproval, hr?.name || ''),
+      gmApproval: fill(src.gmApproval, personName(owner?.displayName, owner?.email)),
+    };
+  };
+
+  const downloadLeaveForm = (src: Leave) => {
+    const emp = employees.find((e) => e.code === src.emp);
+    if (!emp) return;
+    const cover = employees.find((e) => e.code === src.cover);
+    const stamped = withApprovers({ ...src, coverName: cover?.name || src.coverName });
+    const b = balanceForLeave(emp, stamped, leaves, config.leaveEnt);
+    downloadLeavePdf(
+      stamped,
+      emp,
+      {
+        year: b.year,
+        ent: b.ent,
+        carry: b.carry,
+        takenBefore: b.takenBefore,
+        thisReq: stamped.type === 'Annual Leave' ? stamped.days : 0,
+        after: b.after,
+      },
+      cover?.name || stamped.coverName,
+    );
+  };
+
+  const cancelExisting = async (src: Leave) => {
+    if (!user) return;
+    const next: Leave = { ...src, status: 'Cancelled', decidedAt: nowISO(), decidedBy: user.uid };
+    await saveLeave(next, user.uid, src);
+    if (src.fromReq) {
+      const [uid, reqId] = src.fromReq.replace('portal/', '').split('/req/');
+      if (uid && reqId) {
+        await updateStaffRequest(uid, reqId, {
+          status: 'Cancelled',
+          decidedAt: nowISO(),
+          hrNote: 'Leave cancelled from the desk.',
+        });
+        await refreshStaffReqs();
+      }
+    }
+  };
+
+  const extendLeave = (src: Leave) => {
+    const nextStart = format(addDays(parseISO(src.end), 1), 'yyyy-MM-dd');
+    const l = blank(src.emp, src.empName);
+    l.type = src.type;
+    l.start = nextStart;
+    l.end = nextStart;
+    l.cover = src.cover;
+    l.coverName = src.coverName;
+    l.reason = `Extension of ${src.ref}`;
+    l.dest = src.dest;
+    l.contact = src.contact;
+    l.handover = src.handover;
+    l.countMode = src.countMode || config.leaveCount;
+    setErr(null);
+    setEditing(recalc(l));
+    setPrev(null);
+  };
+
   const exportPdf = () => {
     if (!editing) return;
     const emp = employees.find((e) => e.code === editing.emp);
@@ -326,11 +428,11 @@ export function LeavesView({
       bal ||
       balanceForLeave(emp, editing, leaves, config.leaveEnt);
     downloadLeavePdf(
-      {
+      withApprovers({
         ...editing,
         days: editing.days || 1,
         coverName: cover?.name || editing.coverName,
-      },
+      }),
       emp,
       {
         year: b.year,
@@ -373,6 +475,49 @@ export function LeavesView({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {staffReqs.filter((s) => s.req.status === 'Cancelled' && (s.req.hrNote || '').includes('Employee cancelled')).length > 0 && (
+        <div className="panel stack">
+          <h3>Staff cancelled a leave</h3>
+          {staffReqs
+            .filter((s) => s.req.status === 'Cancelled' && (s.req.hrNote || '').includes('Employee cancelled'))
+            .map((s) => {
+              const official = leaves.find((l) => l.ref === s.req.leaveRef || l.id === s.req.leaveRef);
+              const stillOpen = official && official.status !== 'Cancelled';
+              return (
+                <div key={s.req.id} className="row" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <strong>{s.empName}</strong> · {s.req.type} · {s.req.start}–{s.req.end}
+                    <div className="muted">{s.req.leaveRef || 'No desk record yet'}</div>
+                  </div>
+                  {stillOpen && user && (
+                    <button
+                      type="button"
+                      className="btn danger"
+                      onClick={() => {
+                        void saveLeave(
+                          { ...official, status: 'Cancelled', decidedAt: nowISO(), decidedBy: user.uid },
+                          user.uid,
+                          official,
+                        ).then(async () => {
+                          if (s.req.id) {
+                            await updateStaffRequest(s.uid, s.req.id, {
+                              status: 'Cancelled',
+                              hrNote: 'Leave record cancelled',
+                            });
+                          }
+                          await refreshStaffReqs();
+                        });
+                      }}
+                    >
+                      Cancel the leave record
+                    </button>
+                  )}
+                </div>
+              );
+            })}
         </div>
       )}
 
@@ -471,6 +616,7 @@ export function LeavesView({
               <th>Days</th>
               <th>Cover</th>
               <th>Status</th>
+              {(isOwner || canEditHr) && <th></th>}
             </tr>
           </thead>
           <tbody>
@@ -498,6 +644,25 @@ export function LeavesView({
                   <span className="pill pill-grey">{l.status}</span>
                   {l.returned && <span className="pill pill-green" style={{ marginLeft: 4 }}>Back</span>}
                 </td>
+                {(isOwner || canEditHr) && (
+                  <td>
+                    <div className="row" style={{ flexWrap: 'nowrap' }}>
+                      <button type="button" className="btn" onClick={() => downloadLeaveForm(l)}>
+                        PDF
+                      </button>
+                      {l.status !== 'Cancelled' && l.status !== 'Rejected' && (
+                        <>
+                          <button type="button" className="btn" onClick={() => extendLeave(l)}>
+                            Extend
+                          </button>
+                          <button type="button" className="btn danger" onClick={() => void cancelExisting(l)}>
+                            Cancel
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -524,6 +689,16 @@ export function LeavesView({
               <button type="button" className="btn primary" onClick={exportPdf}>
                 Download PDF
               </button>
+              {editing.status !== 'Cancelled' && editing.status !== 'Rejected' && (
+                <>
+                  <button type="button" className="btn" onClick={() => extendLeave(editing)}>
+                    Extend leave
+                  </button>
+                  <button type="button" className="btn danger" onClick={() => void persist('Cancelled')}>
+                    Cancel leave
+                  </button>
+                </>
+              )}
               {isOwner && (
                 <button type="button" className="btn danger" onClick={() => setConfirmDel(true)}>
                   Delete
@@ -787,30 +962,14 @@ export function LeavesView({
                     <div className="form-grid">
                       <label>
                         Covering employee
-                        <select
+                        <EmployeePicker
+                          employees={employees}
                           value={editing.cover || ''}
-                          onChange={(e) => {
-                            const c = employees.find((x) => x.code === e.target.value);
-                            setEditing({
-                              ...editing,
-                              cover: e.target.value,
-                              coverName: c?.name,
-                            });
-                          }}
-                        >
-                          <option value="">—</option>
-                          {employees
-                            .filter((e) => !e.archived && e.code !== editing.emp)
-                            .map((e) => (
-                              <option key={e.code} value={e.code}>
-                                {e.code} · {e.name}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                      <label>
-                        Code
-                        <input value={editing.cover || cover?.code || ''} readOnly />
+                          excludeCode={editing.emp}
+                          onChange={(code, name) =>
+                            setEditing({ ...editing, cover: code, coverName: name })
+                          }
+                        />
                       </label>
                     </div>
                     <label>

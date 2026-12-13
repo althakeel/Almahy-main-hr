@@ -20,26 +20,28 @@ export function FieldSelect({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef(options);
+  const valueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  optionsRef.current = options;
+  valueRef.current = value;
+  onChangeRef.current = onChange;
   const listId = useId();
   const current = options.find((o) => o.value === value);
 
   useEffect(() => {
     if (!open) return;
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
-    // Only place the highlight when the menu opens. Options is a new array each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
+    const opts = optionsRef.current;
+    setActive(Math.max(0, opts.findIndex((o) => o.value === valueRef.current)));
     const onDown = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
+      const list = optionsRef.current;
       if (e.key === 'Escape') setOpen(false);
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setActive((i) => Math.min(options.length - 1, i + 1));
+        setActive((i) => Math.min(list.length - 1, i + 1));
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
@@ -48,8 +50,8 @@ export function FieldSelect({
       if (e.key === 'Enter') {
         e.preventDefault();
         setActive((i) => {
-          const opt = options[i];
-          if (opt) onChange(opt.value);
+          const opt = list[i];
+          if (opt) onChangeRef.current(opt.value);
           return i;
         });
         setOpen(false);
@@ -61,7 +63,7 @@ export function FieldSelect({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, options, onChange]);
+  }, [open]);
 
   return (
     <div className={`field-select${open ? ' open' : ''}`} ref={rootRef}>

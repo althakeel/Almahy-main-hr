@@ -121,6 +121,12 @@ export function computeDays(start: string, end: string, mode: CountMode): { days
   return { days };
 }
 
+/** Declined, rejected, and cancelled leave must not block a new request. */
+export function isOpenLeave(status?: string): boolean {
+  const s = (status || '').trim().toLowerCase();
+  return s === 'requested' || s === 'approved' || s === 'submitted' || s === 'in review';
+}
+
 export function findOverlap(
   empCode: string,
   start: string,
@@ -130,8 +136,8 @@ export function findOverlap(
 ): Leave | undefined {
   return all.find((l) => {
     if (l.emp !== empCode) return false;
-    if (l.status === 'Rejected' || l.status === 'Cancelled') return false;
-    if (excludeRef && l.ref === excludeRef) return false;
+    if (!isOpenLeave(l.status)) return false;
+    if (excludeRef && (l.ref === excludeRef || l.id === excludeRef)) return false;
     return l.start <= end && l.end >= start;
   });
 }

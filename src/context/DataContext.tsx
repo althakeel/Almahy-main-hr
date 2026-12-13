@@ -63,6 +63,29 @@ interface DataState {
 
 const DataContext = createContext<DataState | null>(null);
 
+function nameFromRegister<T extends { uid: string; empName: string; empId?: string; email?: string }>(
+  emps: Employee[],
+  row: T,
+): T {
+  const mail = (row.email || '').trim().toLowerCase();
+  const emp =
+    emps.find((e) => e.uid === row.uid) ||
+    (row.empId ? emps.find((e) => e.code === row.empId) : undefined) ||
+    (mail
+      ? emps.find((e) => {
+          const work = (e.mail_c || '').trim().toLowerCase();
+          const personal = (e.mail_p || '').trim().toLowerCase();
+          return work === mail || personal === mail;
+        })
+      : undefined);
+  const given = row.empName && !row.empName.includes('@') ? row.empName : '';
+  return {
+    ...row,
+    empId: emp?.code || row.empId,
+    empName: emp?.name || given || 'Staff',
+  };
+}
+
 function applyLocalCache(
   setEmployees: (e: Employee[]) => void,
   setFamily: (f: FamilyMember[]) => void,
@@ -213,12 +236,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     try {
       const rows = await listAllStaffRequests();
       const emps = employeesRef.current;
-      setStaffReqs(
-        rows.map((r) => {
-          const emp = emps.find((e) => e.uid === r.uid);
-          return { ...r, empId: emp?.code, empName: emp?.name || r.empName };
-        }),
-      );
+      setStaffReqs(rows.map((r) => nameFromRegister(emps, r)));
     } catch {
       /* ignore */
     }
@@ -229,12 +247,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     try {
       const rows = await listAllStaffResignations();
       const emps = employeesRef.current;
-      setResignReqs(
-        rows.map((r) => {
-          const emp = emps.find((e) => e.uid === r.uid);
-          return { ...r, empId: emp?.code, empName: emp?.name || r.empName };
-        }),
-      );
+      setResignReqs(rows.map((r) => nameFromRegister(emps, r)));
     } catch {
       /* ignore */
     }

@@ -20,7 +20,7 @@ export function DownloadAppsMenu() {
     }
     if (window.matchMedia('(display-mode: standalone)').matches) setInstalled(true);
     const onPrompt = (e: Event) => {
-      e.preventDefault();
+      // Keep the browser's own install icon in the address bar.
       setInstallEvt(e as InstallPrompt);
     };
     const onInstalled = () => {
@@ -88,7 +88,10 @@ export function DownloadAppsMenu() {
           ) : (
             <button type="button" role="menuitem" className="dl-menu-item" onClick={() => void installWebApp()}>
               <strong>Install web app</strong>
-              <span>Adds this desk to the computer. Opens in its own window. Available for HR and Owner.</span>
+              <span>
+                Look for the install icon in the address bar. HR and staff can then sign in with Google or with email
+                and password.
+              </span>
             </button>
           )}
           {installHint ? <p className="dl-menu-hint">{installHint}</p> : null}

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useData } from '../context/DataContext';
+import { EmployeePicker } from '../components/EmployeePicker';
 import {
   listenAttMonth,
   listenPortal,
@@ -33,8 +35,33 @@ import { uploadStaffPhoto } from '../lib/photoUpload';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
+function nextDay(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + 1);
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${dt.getFullYear()}-${mm}-${dd}`;
+}
+
+function stepText(label: string, ap: Leave['mgrApproval'], verified: boolean): string {
+  if (ap?.decision === 'Approved') return `${label} approved · ${ap.name || 'Verified'}`;
+  if (ap?.decision === 'Rejected') return `${label} declined`;
+  if (verified) return `${label} verified`;
+  return `${label} not approved`;
+}
+
+function approvalLine(r: StaffRequest): string {
+  const verified = r.status === 'Approved';
+  return [
+    stepText('Manager', r.mgrApproval, verified),
+    stepText('HR', r.hrApproval, verified),
+    stepText('Owner', r.gmApproval, verified),
+  ].join(' · ');
+}
+
 export function PortalView() {
   const { user, profile } = useAuth();
+  const { employees } = useData();
   const [portal, setPortal] = useState<PortalDoc>({});
   const [reqs, setReqs] = useState<StaffRequest[]>([]);
   const [resignReqs, setResignReqs] = useState<StaffResignation[]>([]);
@@ -61,7 +88,7 @@ export function PortalView() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ownLeaves, setOwnLeaves] = useState<Leave[]>([]);
-  const [desk, setDesk] = useState<'leave' | 'resign'>('leave');
+  const [desk, setDesk] = useState<'home' | 'leave' | 'resign'>('home');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const [photoOk, setPhotoOk] = useState<string | null>(null);
@@ -202,7 +229,11 @@ export function PortalView() {
       return;
     }
     const asLeaves: Leave[] = reqs
-      .filter((r) => r.status === 'Submitted' || r.status === 'Approved')
+      .filter((r) => {
+        const s = (r.status || '').toLowerCase();
+        if (s === 'rejected' || s === 'cancelled' || s.includes('declin')) return false;
+        return s === 'submitted' || s === 'in review' || s === 'approved';
+      })
       .map((r) => ({
         ref: r.id || 'tmp',
         emp: sum?.emp || '',
@@ -220,6 +251,7 @@ export function PortalView() {
       return;
     }
     await submitStaffRequest(user.uid, {
+      empName: sum?.name || (profile?.displayName && !profile.displayName.includes('@') ? profile.displayName : ''),
       type,
       start,
       end,
@@ -289,7 +321,7 @@ export function PortalView() {
     }
     await submitStaffResignation(user.uid, {
       empCode: sum?.code || sum?.emp,
-      empName: sum?.name || profile?.displayName,
+      empName: sum?.name || (profile?.displayName && !profile.displayName.includes('@') ? profile.displayName : ''),
       lastDay: resignLastDay,
       noticeDays: resignNotice,
       reason: resignReason.trim(),
@@ -303,6 +335,36 @@ export function PortalView() {
     setResignReason('');
     setResignHandover('');
     setResignRef(makeSeparationRef('Resignation'));
+  };
+
+  const cancelRequest = async (r: StaffRequest) => {
+    if (!user || !r.id) return;
+    setErr(null);
+    await updateStaffRequest(user.uid, r.id, {
+      status: 'Cancelled',
+      decidedAt: nowISO(),
+      ...(r.status === 'Approved'
+        ? { hrNote: 'Employee cancelled this approved leave.' }
+        : {}),
+    });
+    setMsg('This leave was cancelled.');
+  };
+
+  const extendFromRequest = (r: StaffRequest) => {
+    const from = nextDay(r.end);
+    setType((LEAVE_TYPES.includes(r.type as LeaveType) ? r.type : 'Annual Leave') as LeaveType);
+    setStart(from);
+    setEnd(from);
+    setCover(r.cover || '');
+    setCoverCode('');
+    setDest(r.dest || '');
+    setContact(r.contact || contact);
+    setReason(`Extension of ${r.leaveRef || r.id || 'existing leave'}`);
+    setHandover(r.handover || '');
+    setPdfRef(makeLeaveRef());
+    setErr(null);
+    setMsg(`Extending ${r.leaveRef || 'this leave'}. Set the new last day, then submit.`);
+    setDesk('leave');
   };
 
   const firstName = (sum?.name || profile?.displayName || 'there').split(' ')[0];
@@ -331,7 +393,7 @@ export function PortalView() {
 
   return (
     <div className="stack" style={{ maxWidth: 820, margin: '0 auto' }}>
-      <div className="portal-profile">
+      {desk === 'home' && <div className="portal-profile">
         <div className="portal-photo">
           {photoURL ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -374,9 +436,18 @@ export function PortalView() {
           {photoErr ? <p className="err" style={{ color: '#b33d32', margin: '0.35rem 0 0' }}>{photoErr}</p> : null}
           {photoOk ? <p style={{ color: '#1f6b5c', margin: '0.35rem 0 0' }}>{photoOk}</p> : null}
         </div>
-      </div>
+      </div>}
 
       <div className="portal-desk-tabs" role="tablist" aria-label="Staff requests">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={desk === 'home'}
+          className={`portal-desk-tab ${desk === 'home' ? 'on' : ''}`}
+          onClick={() => setDesk('home')}
+        >
+          My desk
+        </button>
         <button
           type="button"
           role="tab"
@@ -400,25 +471,7 @@ export function PortalView() {
         </button>
       </div>
 
-      <div className="panel stack">
-        <h3 style={{ margin: 0 }}>PC attendance app</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          Install once on your Windows laptop. It stays hidden in the background (no window). Enter your desk
-          email and password once — then open / unlock signs you in, and lock / sleep / close signs you out.
-        </p>
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          <a className="btn primary" href="/downloads/AlmahyAttendance-Setup.zip" download>
-            Download PC attendance app
-          </a>
-          <a className="btn" href="/attend" target="_blank" rel="noreferrer">
-            Open web attendance
-          </a>
-        </div>
-        <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-          Unzip → right-click <strong>Install-Admin.bat</strong> → Run as administrator → enter your login.
-        </p>
-      </div>
-
+      {desk === 'home' && <>
       <div className="panel stack">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <h3 style={{ margin: 0 }}>Today</h3>
@@ -469,6 +522,7 @@ export function PortalView() {
           <div className="n">{bal?.pend ?? '—'}</div>
         </div>
       </div>
+      </>}
 
       {desk === 'leave' && <div className="panel stack leave-form-wrap">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -636,18 +690,14 @@ export function PortalView() {
             <div className="form-grid">
               <label>
                 Covering employee
-                <input
-                  value={cover}
-                  onChange={(e) => setCover(e.target.value)}
-                  placeholder="Full name of covering staff"
-                />
-              </label>
-              <label>
-                Code
-                <input
+                <EmployeePicker
+                  employees={employees}
                   value={coverCode}
-                  onChange={(e) => setCoverCode(e.target.value)}
-                  placeholder="e.g. AL-002"
+                  excludeCode={sum?.code || sum?.emp}
+                  onChange={(code, name) => {
+                    setCoverCode(code);
+                    setCover(name);
+                  }}
                 />
               </label>
             </div>
@@ -808,10 +858,11 @@ export function PortalView() {
               </label>
               <label>
                 Handover to
-                <input
-                  value={resignCover}
-                  onChange={(e) => setResignCover(e.target.value)}
-                  placeholder="Name of colleague taking over"
+                <EmployeePicker
+                  employees={employees}
+                  value={employees.find((e) => e.name === resignCover || e.code === resignCover)?.code || ''}
+                  excludeCode={sum?.code || sum?.emp}
+                  onChange={(_code, name) => setResignCover(name)}
                 />
               </label>
             </div>
@@ -892,8 +943,19 @@ export function PortalView() {
                 <div>
                   {r.createdAt?.slice(0, 10)} · {r.type} · {r.start}–{r.end} ({r.days}d)
                 </div>
-                <span className="pill pill-grey">{r.status}</span>
+                <span
+                  className={`pill ${
+                    r.status === 'Rejected' || r.status === 'Cancelled'
+                      ? 'pill-grey'
+                      : r.status === 'Approved'
+                        ? 'pill-green'
+                        : 'pill-amber'
+                  }`}
+                >
+                  {r.status === 'Rejected' ? 'Declined' : r.status}
+                </span>
                 {r.leaveRef && <span className="muted"> · {r.leaveRef}</span>}
+                <div className="muted">{approvalLine(r)}</div>
                 {r.hrNote && <div className="muted">{r.hrNote}</div>}
               </div>
               <div className="row">
@@ -902,12 +964,20 @@ export function PortalView() {
                   className="btn"
                   onClick={() => {
                     const emp = asEmployee();
+                    const official = ownLeaves.find(
+                      (l) => l.ref === r.leaveRef || l.id === r.leaveRef || l.ref === r.id,
+                    );
                     const leave: Leave = {
-                      ref: r.leaveRef || r.id || makeLeaveRef(),
+                      ref: r.leaveRef || official?.ref || r.id || makeLeaveRef(),
                       emp: sum?.code || sum?.emp || '',
                       empName: sum?.name || '',
                       type: r.type,
-                      status: 'Requested',
+                      status:
+                        r.status === 'Approved' || official?.status === 'Approved'
+                          ? 'Approved'
+                          : r.status === 'Rejected' || official?.status === 'Rejected'
+                            ? 'Rejected'
+                            : 'Requested',
                       start: r.start,
                       end: r.end,
                       days: r.days,
@@ -918,6 +988,10 @@ export function PortalView() {
                       contact: r.contact,
                       handover: r.handover,
                       createdAt: r.createdAt,
+                      decidedAt: r.decidedAt || official?.decidedAt,
+                      mgrApproval: r.mgrApproval || official?.mgrApproval,
+                      hrApproval: r.hrApproval || official?.hrApproval,
+                      gmApproval: r.gmApproval || official?.gmApproval,
                     };
                     downloadLeavePdf(
                       leave,
@@ -934,16 +1008,25 @@ export function PortalView() {
                     );
                   }}
                 >
-                  PDF
+                  {r.status === 'Approved' ? 'Approval form' : 'PDF'}
                 </button>
-                {r.status === 'Submitted' && (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => void updateStaffRequest(user!.uid, r.id!, { status: 'Cancelled' })}
-                  >
-                    Cancel
-                  </button>
+                {r.status !== 'Rejected' && r.status !== 'Cancelled' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => extendFromRequest(r)}
+                    >
+                      Extend
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void cancelRequest(r)}
+                    >
+                      Cancel
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1009,7 +1092,7 @@ export function PortalView() {
           ))}
       </div>}
 
-      {desk === 'leave' && <div className="panel stack">
+      {desk === 'home' && <div className="panel stack">
         <h3>My leave record {bal?.year}</h3>
         {(sum?.leaves || []).map((l) => (
           <div key={l.ref}>
@@ -1018,7 +1101,7 @@ export function PortalView() {
         ))}
       </div>}
 
-      <div className="panel stack">
+      {desk === 'home' && <div className="panel stack">
         <h3>My attendance this month</h3>
         <div className="table-wrap">
           <table className="data">
@@ -1049,7 +1132,7 @@ export function PortalView() {
             </tbody>
           </table>
         </div>
-      </div>
+      </div>}
 
       <p className="muted">Only you and HR can see this page&apos;s data. Your colleagues cannot.</p>
     </div>

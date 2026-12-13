@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Toast } from '../components/Toast';
 import type { Employee, EmployeeDoc, EmployeeStatus } from '../types';
 import { TRACKED_STATUSES } from '../types';
+import { FieldSelect } from '../components/FieldSelect';
 
 const EXTRA_DOC_PRESETS = [
   'Offer letter',
@@ -117,7 +118,7 @@ export function EmployeesView({
   onNewLeave?: (code: string) => void;
 }) {
   const { user, isOwner } = useAuth();
-  const { employees, leaves, config } = useData();
+  const { employees, leaves, staffReqs, config } = useData();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'Current' | 'All' | EmployeeStatus>('Current');
   const [company, setCompany] = useState('');
@@ -240,15 +241,19 @@ export function EmployeesView({
           onChange={(e) => setQ(e.target.value)}
           aria-label="Search employees"
         />
-        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status filter">
-          <option value="Current">Current</option>
-          <option value="All">All</option>
-          {TRACKED_STATUSES.concat(['Visa Cancelled', 'Left']).map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
+        <FieldSelect
+          value={status}
+          onChange={(v) => setStatus(v as typeof status)}
+          options={[
+            { value: 'Current', label: 'Current' },
+            {
+              value: 'Left',
+              label: `All exits (${employees.filter((e) => !e.archived && e.cat === 'Left').length})`,
+            },
+            { value: 'All', label: 'All' },
+            ...TRACKED_STATUSES.concat(['Visa Cancelled']).map((s) => ({ value: s, label: s })),
+          ]}
+        />
         <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company filter">
           <option value="">All companies</option>
           {config.lists.companies.map((c) => (
@@ -332,6 +337,12 @@ export function EmployeesView({
                   <th>Code</th>
                   <th>Name</th>
                   <th>Status</th>
+                  {status === 'Left' ? (
+                    <>
+                      <th>Last day</th>
+                      <th>Exit reason</th>
+                    </>
+                  ) : null}
                   <th>Working at</th>
                   <th>Manager</th>
                   <th>HR</th>
@@ -388,7 +399,13 @@ export function EmployeesView({
                           </div>
                         </div>
                       </td>
-                      <td>{e.cat}</td>
+                      <td>{e.cat === 'Left' ? 'Exit' : e.cat}</td>
+                      {status === 'Left' ? (
+                        <>
+                          <td>{e.leave || '—'}</td>
+                          <td>{e.reason || '—'}</td>
+                        </>
+                      ) : null}
                       <td>{e.work || <span className="muted">No info</span>}</td>
                       <td>{mgr ? mgr.name.split(' ')[0] : <span className="muted">No info</span>}</td>
                       <td>{hr ? hr.name.split(' ')[0] : <span className="muted">No info</span>}</td>
@@ -519,6 +536,48 @@ export function EmployeesView({
                     + New leave for {editing.name.split(' ')[0]}
                   </button>
                 )}
+                <div className="stack" style={{ marginTop: 12 }}>
+                  <div className="muted">Leave requests, including declined</div>
+                  {(() => {
+                    const fromDesk = leaves
+                      .filter((l) => l.emp === editing.code)
+                      .map((l) => ({
+                        key: l.ref || l.id || `${l.start}-${l.end}`,
+                        when: l.createdAt || l.start,
+                        label: `${l.type} · ${l.start}–${l.end} (${l.days}d)`,
+                        status: l.status === 'Rejected' ? 'Declined' : l.status,
+                      }));
+                    const fromStaff = staffReqs
+                      .filter((s) => s.empId === editing.code || s.uid === editing.uid)
+                      .filter((s) => !fromDesk.some((d) => d.key === s.req.leaveRef || d.key === s.req.id))
+                      .map((s) => ({
+                        key: s.req.id || `${s.req.start}-${s.req.end}`,
+                        when: s.req.createdAt || s.req.start,
+                        label: `${s.req.type} · ${s.req.start}–${s.req.end} (${s.req.days}d)`,
+                        status: s.req.status === 'Rejected' ? 'Declined' : s.req.status,
+                      }));
+                    const all = [...fromDesk, ...fromStaff].sort((a, b) =>
+                      (a.when || '') < (b.when || '') ? 1 : -1,
+                    );
+                    if (!all.length) return <div>No leave requests yet.</div>;
+                    return all.map((row) => (
+                      <div key={row.key} className="row" style={{ justifyContent: 'space-between' }}>
+                        <span>{row.label}</span>
+                        <span
+                          className={`pill ${
+                            row.status === 'Declined' || row.status === 'Cancelled'
+                              ? 'pill-grey'
+                              : row.status === 'Approved'
+                                ? 'pill-green'
+                                : 'pill-amber'
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      </div>
+                    ));
+                  })()}
+                </div>
               </div>
             )}
             {err && (

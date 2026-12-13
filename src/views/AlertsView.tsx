@@ -11,6 +11,7 @@ import { todayISO, nowISO } from '../lib/dates';
 import { applyExitToEmployee, makeSeparationRef } from '../lib/separation';
 import { saveEmployee, saveSeparation } from '../lib/firestore';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
+import { EmployeePicker } from '../components/EmployeePicker';
 
 const P = {
   coral: '#e65747',
@@ -706,14 +707,12 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
                     </label>
                     <label>
                       Handover to
-                      <input
-                        value={terminate.coverName || terminate.cover || ''}
-                        onChange={(e) =>
-                          setTerminate({
-                            ...terminate,
-                            coverName: e.target.value,
-                            cover: e.target.value,
-                          })
+                      <EmployeePicker
+                        employees={employees}
+                        value={terminate.cover || ''}
+                        excludeCode={terminate.emp}
+                        onChange={(code, name) =>
+                          setTerminate({ ...terminate, cover: code, coverName: name })
                         }
                       />
                     </label>

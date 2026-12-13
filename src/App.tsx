@@ -443,7 +443,7 @@ function AppBody({
               }}
             />
           ) : null}
-          {isHr ? <DownloadAppsMenu /> : null}
+          <DownloadAppsMenu />
           <button type="button" className="btn ghost" onClick={() => setConfirmLogout(true)}>
             Sign out
           </button>

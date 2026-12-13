@@ -249,6 +249,7 @@ export interface PortalDoc {
 
 export interface StaffRequest {
   id?: string;
+  empName?: string;
   type: LeaveType | string;
   start: string;
   end: string;
@@ -260,6 +261,9 @@ export interface StaffRequest {
   handover?: string;
   status: StaffReqStatus;
   leaveRef?: string;
+  mgrApproval?: LeaveApproval;
+  hrApproval?: LeaveApproval;
+  gmApproval?: LeaveApproval;
   hrNote?: string;
   createdAt?: string;
   decidedAt?: string;

@@ -21,6 +21,7 @@ import {
 import { todayISO, nowISO } from '../lib/dates';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { uploadTerminationPdf } from '../lib/photoUpload';
+import { EmployeePicker } from '../components/EmployeePicker';
 
 const blankResignation = (empCode = '', empName = ''): Separation => ({
   ref: makeSeparationRef('Resignation'),
@@ -1004,11 +1005,13 @@ export function SeparationsView() {
                     />
                   </label>
                   <label>
-                    Handover to (name or code)
-                    <input
-                      value={editing.coverName || editing.cover || ''}
-                      onChange={(e) =>
-                        setEditing({ ...editing, coverName: e.target.value, cover: e.target.value })
+                    Handover to
+                    <EmployeePicker
+                      employees={employees}
+                      value={editing.cover || ''}
+                      excludeCode={editing.emp}
+                      onChange={(code, name) =>
+                        setEditing({ ...editing, cover: code, coverName: name })
                       }
                     />
                   </label>

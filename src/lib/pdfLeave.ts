@@ -74,8 +74,9 @@ export function downloadLeavePdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.text(safe(company).toUpperCase(), left, y);
+  const approvedForm = leave.status === 'Approved';
   doc.setFontSize(14);
-  doc.text('LEAVE REQUEST FORM', right, y, { align: 'right' });
+  doc.text(approvedForm ? 'LEAVE APPROVAL FORM' : 'LEAVE REQUEST FORM', right, y, { align: 'right' });
   y += 5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -84,6 +85,22 @@ export function downloadLeavePdf(
   doc.setTextColor(...INK);
   doc.text(`Ref: ${leave.ref}    Date: ${formDate}`, right, y, { align: 'right' });
   y += 4;
+  if (approvedForm) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(22, 120, 78);
+    const who = [
+      leave.mgrApproval?.name ? `Manager: ${safe(leave.mgrApproval.name)}` : '',
+      leave.hrApproval?.name ? `HR: ${safe(leave.hrApproval.name)}` : '',
+      leave.gmApproval?.name ? `Owner: ${safe(leave.gmApproval.name)}` : '',
+    ].filter(Boolean);
+    const line = who.length ? `Approved by  ${who.join('    ')}` : 'Verified - this leave is approved';
+    const lines = doc.splitTextToSize(line, width);
+    doc.text(lines, left, y);
+    doc.setTextColor(...INK);
+    doc.setFont('helvetica', 'normal');
+    y += lines.length * 4 + 1;
+  }
 
   // Accent rule
   doc.setDrawColor(...ORANGE);
@@ -303,8 +320,10 @@ export function downloadLeavePdf(
   }
   roles.forEach((role, i) => {
     const x = left + i * (boxW + gap);
-    const approved = role.ap?.decision === 'Approved';
+    const approved = role.ap?.decision === 'Approved' || (approvedForm && role.ap?.decision !== 'Rejected');
     const rejected = role.ap?.decision === 'Rejected';
+    const signedName = role.ap?.name || '';
+    const signedAt = role.ap?.at || (approved ? leave.decidedAt || leave.createdAt : '');
     doc.setDrawColor(175);
     doc.setLineWidth(0.35);
     doc.setFillColor(255, 255, 255);
@@ -327,7 +346,7 @@ export function downloadLeavePdf(
     doc.setTextColor(...INK);
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'bold');
-    doc.text(safe(role.ap?.name || ''), x + 2, y + 18.2);
+    doc.text(safe(signedName), x + 2, y + 18.2);
     doc.setFont('helvetica', 'normal');
     underline(x + 2, x + boxW - 2, y + 19);
     doc.setTextColor(...MUTED);
@@ -335,7 +354,7 @@ export function downloadLeavePdf(
     doc.text('Date', x + 2, y + 23.5);
     doc.setTextColor(...INK);
     doc.setFontSize(7.5);
-    doc.text(dmy(role.ap?.at) || '', x + 2, y + 26.5);
+    doc.text(dmy(signedAt) || '', x + 2, y + 26.5);
     underline(x + 2, x + boxW - 2, y + 27.5);
   });
   y += boxH + 6;
@@ -343,12 +362,14 @@ export function downloadLeavePdf(
   doc.setFontSize(6.5);
   doc.setTextColor(...MUTED);
   doc.text(
-    `${leave.ref}  ·  Generated ${dmy(new Date().toISOString().slice(0, 10))}  ·  Valid only when signed by the employee and approved by all parties above. HR keeps the original in the employee file.`,
+    approvedForm
+      ? `${leave.ref}  ·  APPROVED  ·  Generated ${dmy(new Date().toISOString().slice(0, 10))}  ·  This is the approved leave form. HR keeps the original in the employee file.`
+      : `${leave.ref}  ·  Generated ${dmy(new Date().toISOString().slice(0, 10))}  ·  Valid only when signed by the employee and approved by all parties above. HR keeps the original in the employee file.`,
     left,
     Math.min(y, 288),
     { maxWidth: width },
   );
 
   const safeName = (emp.name || 'Employee').replace(/[^\w\- ]+/g, '').replace(/\s+/g, '_');
-  doc.save(`Leave_Request_${leave.ref}_${safeName || 'Employee'}.pdf`);
+  doc.save(`${approvedForm ? 'Leave_Approval' : 'Leave_Request'}_${leave.ref}_${safeName || 'Employee'}.pdf`);
 }

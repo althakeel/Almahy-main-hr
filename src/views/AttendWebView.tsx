@@ -13,6 +13,7 @@ import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO } from '../lib/dates';
 import { BrandLogo } from '../components/BrandLogo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 
 export function AttendWebView() {
   const {
@@ -178,10 +179,7 @@ export function AttendWebView() {
             <img src="/google-g.png" alt="" className="btn-google-icon" />
             Continue with Google
           </button>
-          <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-            Prefer auto punches on a Windows PC? Ask HR for the{' '}
-            <a href="/#access">PC attendance app</a>.
-          </p>
+          <InstallAttendanceApp />
         </div>
       </div>
     );
@@ -289,6 +287,8 @@ export function AttendWebView() {
 
         {punchMsg ? <p className="ok">{punchMsg}</p> : null}
         {punchErr ? <p className="err">{punchErr}</p> : null}
+
+        <InstallAttendanceApp />
 
         <div className="attend-web-foot row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <a className="btn" href="/#portal">
