@@ -15,18 +15,27 @@ export type LeaveApprovalStage =
   | 'rejected'
   | 'cancelled';
 
-/** Regular staff: Manager → HR → CFO/Owner. Owner/HR requesters skip manager. */
-export function leaveNeedsManager(emp: Employee | undefined, requesterIsOwnerOrHr: boolean): boolean {
+/** Regular staff: Manager → HR → Owner. Owner/HR requesters skip manager on other forms. */
+export function leaveNeedsManager(_emp: Employee | undefined, requesterIsOwnerOrHr: boolean): boolean {
   if (requesterIsOwnerOrHr) return false;
   return true;
 }
 
+/** Leave chain uses only the people actually assigned. Missing manager or HR is skipped. */
+export function leaveChainFor(emp: Employee | undefined): { needsManager: boolean; needsHr: boolean } {
+  return {
+    needsManager: !!emp?.managerCode,
+    needsHr: !!emp?.hrCode,
+  };
+}
+
 export function leaveApprovalStage(
   leave: Leave,
-  opts?: { needsManager?: boolean },
+  opts?: { needsManager?: boolean; needsHr?: boolean },
 ): LeaveApprovalStage {
   if (leave.status === 'Cancelled') return 'cancelled';
   const needsMgr = opts?.needsManager !== false;
+  const needsHr = opts?.needsHr !== false;
   if (
     leave.mgrApproval?.decision === 'Rejected' ||
     leave.hrApproval?.decision === 'Rejected' ||
@@ -35,14 +44,14 @@ export function leaveApprovalStage(
     return 'rejected';
   }
   if (needsMgr && leave.mgrApproval?.decision !== 'Approved') return 'manager';
-  if (leave.hrApproval?.decision !== 'Approved') return 'hr';
+  if (needsHr && leave.hrApproval?.decision !== 'Approved') return 'hr';
   if (leave.gmApproval?.decision !== 'Approved') return 'owner';
   return 'approved';
 }
 
 export function statusFromLeaveChain(
   leave: Leave,
-  opts?: { needsManager?: boolean },
+  opts?: { needsManager?: boolean; needsHr?: boolean },
 ): LeaveStatus {
   if (leave.status === 'Cancelled') return 'Cancelled';
   const stage = leaveApprovalStage(leave, opts);

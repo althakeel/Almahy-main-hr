@@ -11,7 +11,7 @@ import {
   computeDays,
   findOverlap,
   leaveApprovalStage,
-  leaveNeedsManager,
+  leaveChainFor,
   leaveStageLabel,
   makeLeaveRef,
   returnToWorkDate,
@@ -21,6 +21,24 @@ import { deleteLeave, saveLeave, updateStaffRequest } from '../lib/firestore';
 import { todayISO, nowISO } from '../lib/dates';
 import { downloadLeavePdf } from '../lib/pdfLeave';
 import { EmployeePicker } from '../components/EmployeePicker';
+
+function leaveFormStamp(l: Leave): string {
+  return [
+    l.ref,
+    l.emp,
+    l.type,
+    l.start,
+    l.end,
+    l.days,
+    l.countMode,
+    l.cover || '',
+    l.reason || '',
+    l.dest || '',
+    l.contact || '',
+    l.handover || '',
+    l.returned || '',
+  ].join('|');
+}
 
 const blank = (empCode = '', empName = ''): Leave => ({
   ref: makeLeaveRef(),
@@ -56,6 +74,8 @@ export function LeavesView({
   const [err, setErr] = useState<string | null>(null);
   const [warn, setWarn] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [savedStamp, setSavedStamp] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [highlightReqId, setHighlightReqId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -130,59 +150,58 @@ export function LeavesView({
   const hrEmp = leaveEmp?.hrCode
     ? employees.find((e) => e.code === leaveEmp.hrCode)
     : undefined;
-  /** Staff leave always Manager → HR → CFO/Owner */
-  const needsManager = leaveNeedsManager(leaveEmp, false);
-  const stage = editing
-    ? leaveApprovalStage(editing, { needsManager })
-    : 'manager';
+  /** Assigned people only. A missing manager or HR is skipped, and the owner approves last. */
+  const chainOpts = leaveChainFor(leaveEmp);
+  const needsManager = chainOpts.needsManager;
+  const needsHr = chainOpts.needsHr;
+  const stage = editing ? leaveApprovalStage(editing, chainOpts) : 'owner';
 
   const isAssignedManager = !!(leaveEmp?.managerCode && myEmp?.code === leaveEmp.managerCode);
   const isAssignedHr = !!(leaveEmp?.hrCode && myEmp?.code === leaveEmp.hrCode);
 
-  const canTickManager = (() => {
-    if (!user || !editing) return false;
-    if (isOwner) return true; // Owner override if manager unavailable
-    if (!leaveEmp?.managerCode) return false;
-    return isAssignedManager;
-  })();
+  const canTickManager = !!editing && stage === 'manager' && isAssignedManager;
+  const canTickHr = !!editing && stage === 'hr' && (isAssignedHr || (canEditHr && !isOwner));
+  const canTickOwner = !!editing && stage === 'owner' && isOwner;
+  const canActThisStep =
+    (stage === 'manager' && canTickManager) ||
+    (stage === 'hr' && canTickHr) ||
+    (stage === 'owner' && canTickOwner);
+  const stepReady = !!editing && savedStamp != null && leaveFormStamp(editing) === savedStamp;
 
-  const canActAsHr = isOwner || canEditHr || isAssignedHr;
-  const canTickHr =
-    canActAsHr && (!needsManager || editing?.mgrApproval?.decision === 'Approved');
-  const canTickOwner =
-    isOwner &&
-    editing?.hrApproval?.decision === 'Approved' &&
-    (!needsManager || editing?.mgrApproval?.decision === 'Approved');
+  useEffect(() => {
+    setSavedStamp(null);
+    setNote(null);
+  }, [editing?.ref]);
 
   const setApproval = (key: ApprovalKey, decision: LeaveDecision | undefined) => {
     if (!editing || !user) return;
     // Enforce order: Manager → HR → CFO/Owner
     if (decision === 'Approved') {
       if (key === 'hrApproval' && needsManager && editing.mgrApproval?.decision !== 'Approved') {
-        setErr('Manager must approve before HR');
+        setErr('The direct manager must approve before HR');
         return;
       }
       if (key === 'gmApproval') {
         if (needsManager && editing.mgrApproval?.decision !== 'Approved') {
-          setErr('Manager must approve before CFO / Owner');
+          setErr('The direct manager must approve before the owner');
           return;
         }
-        if (editing.hrApproval?.decision !== 'Approved') {
-          setErr('HR must approve before CFO / Owner');
+        if (needsHr && editing.hrApproval?.decision !== 'Approved') {
+          setErr('HR must approve before the owner');
           return;
         }
       }
     }
     if (key === 'mgrApproval' && !canTickManager) {
-      setErr('Only the assigned manager (or Owner) can decide at this step');
+      setErr('Only the assigned direct manager can approve this step');
       return;
     }
-    if (key === 'hrApproval' && !canActAsHr) {
-      setErr('Only the assigned HR (or Owner / HR role) can decide at this step');
+    if (key === 'hrApproval' && !canTickHr) {
+      setErr('Only HR can approve this step');
       return;
     }
     if (key === 'gmApproval' && !canTickOwner) {
-      setErr('Only the Owner / CFO can decide at this step');
+      setErr('Only the owner can give the last approval');
       return;
     }
 
@@ -192,7 +211,7 @@ export function LeavesView({
       ? { decision, name, at: todayISO(), by: user.uid }
       : undefined;
     const next: Leave = { ...editing, [key]: nextApproval };
-    next.status = statusFromLeaveChain(next, { needsManager });
+    next.status = statusFromLeaveChain(next, chainOpts);
     if (next.status === 'Approved' || next.status === 'Rejected') {
       next.decidedAt = nowISO();
       next.decidedBy = user.uid;
@@ -204,7 +223,7 @@ export function LeavesView({
     if (!editing || !user) return;
     let l = recalc(editing);
     const empRow = employees.find((e) => e.code === l.emp);
-    const chainOpts = { needsManager: leaveNeedsManager(empRow, false) };
+    const chainOpts = leaveChainFor(empRow);
 
     if (statusOverride === 'Cancelled') {
       l = { ...l, status: 'Cancelled', decidedAt: nowISO(), decidedBy: user.uid };
@@ -223,7 +242,6 @@ export function LeavesView({
         if (currentStage === 'manager' && canTickManager) l.mgrApproval = stamp;
         else if (currentStage === 'hr' && canTickHr) l.hrApproval = stamp;
         else if (currentStage === 'owner' && canTickOwner) l.gmApproval = stamp;
-        else if (isOwner) l.gmApproval = stamp;
         else {
           setErr('You cannot reject at the current approval step');
           return;
@@ -316,7 +334,20 @@ export function LeavesView({
         await refreshStaffReqs();
       }
     }
-    setEditing(null);
+    setPrev(l);
+    setEditing(l);
+    setSavedStamp(leaveFormStamp(l));
+    const nextStage = leaveApprovalStage(l, chainOpts);
+    setNote(
+      statusOverride === 'Approved'
+        ? nextStage === 'approved'
+          ? 'Approved. This was the last step.'
+          : `Saved. ${leaveStageLabel(nextStage)}.`
+        : statusOverride === 'Rejected'
+          ? 'Declined.'
+          : `Saved. ${leaveStageLabel(nextStage)}.`
+    );
+    if (statusOverride === 'Cancelled' || statusOverride === 'Rejected') setEditing(null);
   };
 
   const bal = editing
@@ -677,15 +708,34 @@ export function LeavesView({
         footer={
           editing ? (
             <div className="row leave-form-actions">
-              <button type="button" className="btn primary" onClick={() => void persist()}>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={stepReady}
+                onClick={() => void persist()}
+              >
                 Save changes
               </button>
-              <button type="button" className="btn" onClick={() => void persist('Approved')}>
-                Approve this step
-              </button>
-              <button type="button" className="btn danger" onClick={() => void persist('Rejected')}>
-                Reject
-              </button>
+              {stage !== 'approved' && stage !== 'rejected' && stage !== 'cancelled' && (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!stepReady || !canActThisStep}
+                    onClick={() => void persist('Approved')}
+                  >
+                    {stage === 'manager' ? 'Approve manager step' : stage === 'hr' ? 'Approve HR step' : 'Approve owner step'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger"
+                    disabled={!stepReady || !canActThisStep}
+                    onClick={() => void persist('Rejected')}
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
               <button type="button" className="btn primary" onClick={exportPdf}>
                 Download PDF
               </button>
@@ -710,10 +760,14 @@ export function LeavesView({
       >
         {editing && (
           <div className="stack leave-form-wrap">
+            {note && !err && <p className="ok">{note}</p>}
             {err && (
               <div className="error-box" role="alert">
                 {err}
               </div>
+            )}
+            {stage !== 'approved' && stage !== 'rejected' && stage !== 'cancelled' && canActThisStep && !stepReady && (
+              <p className="muted">Save the leave first. The approval button for this step turns on after it is saved.</p>
             )}
             {warn && <p className="warn">{warn}</p>}
 
@@ -1002,13 +1056,11 @@ export function LeavesView({
                     <div className="status-banner" style={{ marginBottom: '0.75rem' }}>
                       <strong>{leaveStageLabel(stage)}</strong>
                       <span className="muted">
-                        Flow: Manager → HR → CFO / Owner
-                        {managerEmp
-                          ? ` · Manager: ${managerEmp.name} (${managerEmp.code})`
-                          : ' · Manager not set'}
-                        {hrEmp
-                          ? ` · HR: ${hrEmp.name} (${hrEmp.code})`
-                          : ' · HR not set'}
+                        {!needsManager && !needsHr
+                          ? 'No direct manager or HR is assigned, so the owner approves this leave directly.'
+                          : `Order: ${needsManager ? 'Direct manager → ' : ''}${needsHr ? 'HR → ' : ''}Owner`}
+                        {managerEmp ? ` · Manager: ${managerEmp.name}` : ''}
+                        {hrEmp ? ` · HR: ${hrEmp.name}` : ''}
                       </span>
                     </div>
                     <div className="leave-approvals">
@@ -1017,44 +1069,41 @@ export function LeavesView({
                           {
                             key: 'mgrApproval' as const,
                             label: 'Direct manager',
-                            canEdit:
-                              canTickManager &&
-                              (stage === 'manager' ||
-                                editing.mgrApproval?.decision === 'Approved' ||
-                                editing.mgrApproval?.decision === 'Rejected'),
-                            lockedHint: !leaveEmp?.managerCode
-                              ? 'Assign manager on Employees'
-                              : stage !== 'manager' && !editing.mgrApproval?.decision
-                                ? 'Not this step yet'
-                                : undefined,
+                            canEdit: stepReady && canTickManager,
+                            lockedHint: !needsManager
+                              ? 'No manager assigned — skipped'
+                              : stage === 'manager' && !stepReady
+                                ? 'Save the leave first'
+                                : stage !== 'manager' && !editing.mgrApproval?.decision
+                                  ? 'Not this step yet'
+                                  : undefined,
                           },
                           {
                             key: 'hrApproval' as const,
                             label: 'Human Resources',
-                            canEdit:
-                              canActAsHr &&
-                              (stage === 'hr' ||
-                                editing.hrApproval?.decision === 'Approved' ||
-                                editing.hrApproval?.decision === 'Rejected'),
-                            lockedHint:
-                              needsManager && editing.mgrApproval?.decision !== 'Approved'
-                                ? 'After manager'
-                                : !leaveEmp?.hrCode && !canEditHr && !isOwner
-                                  ? 'Assign HR on Employees'
+                            canEdit: stepReady && canTickHr,
+                            lockedHint: !needsHr
+                              ? 'No HR assigned — skipped'
+                              : stage === 'hr' && !stepReady
+                                ? 'Save the leave first'
+                                : needsManager && editing.mgrApproval?.decision !== 'Approved'
+                                  ? 'After the direct manager'
                                   : undefined,
                           },
                           {
                             key: 'gmApproval' as const,
                             label: 'CFO / Owner',
-                            canEdit:
-                              isOwner &&
-                              (stage === 'owner' ||
-                                editing.gmApproval?.decision === 'Approved' ||
-                                editing.gmApproval?.decision === 'Rejected'),
+                            canEdit: stepReady && canTickOwner,
                             lockedHint:
-                              editing.hrApproval?.decision !== 'Approved'
-                                ? 'After HR'
-                                : undefined,
+                              stage === 'owner' && !stepReady
+                                ? 'Save the leave first'
+                                : needsManager && editing.mgrApproval?.decision !== 'Approved'
+                                  ? 'After the direct manager'
+                                  : needsHr && editing.hrApproval?.decision !== 'Approved'
+                                    ? 'After HR'
+                                    : !isOwner
+                                      ? 'Only the owner can approve this step'
+                                      : undefined,
                           },
                         ] as const
                       ).map(({ key, label, canEdit, lockedHint }) => {
