@@ -130,6 +130,8 @@ export function EmployeesView({
   const [confirmDel, setConfirmDel] = useState(false);
   const [confirmArch, setConfirmArch] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deskPin, setDeskPin] = useState('');
+  const [pinChoice, setPinChoice] = useState<'keep' | 'password' | 'pin' | 'email'>('keep');
   const [dirty, setDirty] = useState(false);
   const [baseline, setBaseline] = useState<string>('');
   const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
@@ -138,6 +140,8 @@ export function EmployeesView({
   const openEmployee = useCallback((e: Employee, asNew = false) => {
     const copy = { ...e };
     setEditing(copy);
+    setDeskPin('');
+    setPinChoice('keep');
     setIsNew(asNew);
     setBaseline(JSON.stringify(copy));
     setDirty(asNew);
@@ -203,6 +207,11 @@ export function EmployeesView({
       mob_c: editing.mob_c?.trim() || undefined,
       mob_p: editing.mob_p?.trim() || undefined,
     };
+    if (pinChoice === 'pin' && !/^\d{4}$/.test(deskPin)) {
+      setErr('Enter a 4-digit code, or choose Email or Off.');
+      setToast({ message: 'Enter a 4-digit code, or choose Email or Off.', kind: 'error' });
+      return;
+    }
     const v = validateEmp(cleaned, employees, isNew ? undefined : cleaned.code);
     if (v) {
       setErr(v);
@@ -215,6 +224,29 @@ export function EmployeesView({
     const prev = isNew ? null : employees.find((e) => e.code === cleaned.code) || null;
     try {
       await saveEmployee(cleaned, user.uid, prev);
+      if (pinChoice === 'pin' || pinChoice === 'password') {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/staff-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(
+            pinChoice === 'password' ? { code: cleaned.code, clear: true } : { code: cleaned.code, pin: deskPin },
+          ),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the 4-digit code');
+        setDeskPin('');
+        setPinChoice('keep');
+      } else if (pinChoice === 'email') {
+        const res = await fetch('/api/staff-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: cleaned.code, kind: 'pin' }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not email the 4-digit code');
+        setPinChoice('keep');
+      }
       setDirty(false);
       setBaseline(JSON.stringify(cleaned));
       setEditing(null);
@@ -603,6 +635,31 @@ export function EmployeesView({
                   onChange={(e) => setEditing({ ...editing, code: e.target.value.trim() })}
                 />
               </label>
+              <label>
+                Sign in
+                <FieldSelect
+                  value={pinChoice}
+                  onChange={(v) => setPinChoice(v as 'keep' | 'password' | 'pin' | 'email')}
+                  options={[
+                    { value: 'keep', label: editing.pinSet ? 'Leave as it is' : 'No code yet' },
+                    { value: 'password', label: 'Password' },
+                    { value: 'pin', label: 'Code' },
+                    { value: 'email', label: 'Email / ID' },
+                  ]}
+                />
+              </label>
+              {pinChoice === 'pin' ? (
+                <label>
+                  New 4-digit code
+                  <input
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={deskPin}
+                    placeholder="4 digits"
+                    onChange={(e) => setDeskPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  />
+                </label>
+              ) : null}
               <label>
                 Name
                 <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />

@@ -58,6 +58,8 @@ async function postInviteEmail(input: {
   invitedBy: string;
   appUrl: string;
   password?: string;
+  empCode?: string;
+  pin?: string;
 }): Promise<MailApi> {
   const res = await withTimeout(
     fetch('/api/invite', {
@@ -88,6 +90,7 @@ export function InviteStaffPanel() {
   const [role, setRole] = useState<InviteRole>('employee');
   const [empCode, setEmpCode] = useState('');
   const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -151,6 +154,14 @@ export function InviteStaffPanel() {
       setErr('HR can only invite Employee access.');
       return;
     }
+    if (pin.trim() && !/^\d{4}$/.test(pin.trim())) {
+      setErr('The code must be 4 digits.');
+      return;
+    }
+    if (pin.trim() && !empCode) {
+      setErr('Link the staff member so the 4-digit code is saved on their ID.');
+      return;
+    }
     setBusy(true);
     try {
       const emp = employees.find((e) => e.code === empCode);
@@ -176,6 +187,8 @@ export function InviteStaffPanel() {
           invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
           appUrl: origin,
           password: password.trim() || undefined,
+          empCode: emp?.code,
+          pin: pin.trim() || undefined,
         });
       } catch (apiErr) {
         data = {
@@ -192,6 +205,7 @@ export function InviteStaffPanel() {
       setEmail('');
       setEmpCode('');
       setPassword('');
+      setPin('');
       setRole('employee');
     } catch (e) {
       setErr(firestoreHint(e));
@@ -280,10 +294,22 @@ export function InviteStaffPanel() {
             autoComplete="off"
           />
         </label>
+        <label>
+          4-digit code (optional)
+          <input
+            inputMode="numeric"
+            maxLength={4}
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            placeholder="Saved on the linked staff ID"
+            disabled={busy}
+            autoComplete="off"
+          />
+        </label>
       </div>
       <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
-        Optional password creates an email login and is included in the invite email. They can also use
-        Google with the same address.
+        Optional password creates an email login. Optional 4-digit code is saved on the linked staff ID.
+        Both are included in the invite email. They can also use Google with the same address.
       </p>
       {err && (
         <div className="error-box" role="alert">

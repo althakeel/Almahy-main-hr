@@ -18,6 +18,7 @@ import { SettingsView } from './views/SettingsView';
 import { PortalView } from './views/PortalView';
 import { NotifBell, type LeaveNotifFocus } from './components/NotifBell';
 import { GateBg } from './components/GateBg';
+import { FieldSelect } from './components/FieldSelect';
 import { BrandLogo } from './components/BrandLogo';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DownloadAppsMenu } from './components/DownloadAppsMenu';
@@ -64,6 +65,7 @@ function Shell() {
     error,
     signInGoogle,
     signInEmail,
+    signInStaffId,
     createEmailAccount,
     logout,
     refreshProfile,
@@ -81,6 +83,11 @@ function Shell() {
   const [displayNameAuth, setDisplayNameAuth] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
   const [rememberLogin, setRememberLogin] = useState(true);
+  const [staffCode, setStaffCode] = useState('');
+  const [staffSecret, setStaffSecret] = useState('');
+  const [staffKind, setStaffKind] = useState<'password' | 'pin'>('password');
+  const [signAs, setSignAs] = useState<'email' | 'id'>('email');
+  const [forgotNote, setForgotNote] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(hashToTab());
@@ -134,6 +141,30 @@ function Shell() {
   }
 
   if (!user) {
+    const sendReset = async (kind: 'password' | 'pin') => {
+      const id = (signAs === 'id' ? staffCode : emailAuth).trim();
+      setEmailBusy(true);
+      setForgotNote(null);
+      try {
+        const res = await fetch('/api/staff-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, kind }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; email?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the email');
+        setForgotNote(
+          kind === 'pin'
+            ? `A new 4-digit code was emailed to ${data.email}.`
+            : `A new password was emailed to ${data.email}.`,
+        );
+      } catch (e) {
+        setForgotNote(e instanceof Error ? e.message : 'Could not send the email');
+      } finally {
+        setEmailBusy(false);
+      }
+    };
+
     const submitEmailAuth = async () => {
       setEmailBusy(true);
       try {
@@ -167,7 +198,7 @@ function Shell() {
           <p key={`lead-${authMode}`} className="lead gate-lead--swap">
             {authMode === 'register'
               ? 'Use the same email as your admin invite from Staff access.'
-              : 'Sign in with Google, or use the email & password from your Almahy invite.'}
+              : 'Sign in with email, or with a staff ID and a password or 4-digit code.'}
           </p>
           {error && (
             <div className="error-box" role="alert">
@@ -186,53 +217,112 @@ function Shell() {
                   <img src="/google-g.png" alt="" className="btn-google-icon" />
                   Sign in with Google
                 </button>
-                <div className="auth-divider auth-stagger" aria-hidden>
-                  <span>email & password</span>
-                </div>
                 <form
                   className="stack"
                   onSubmit={(e) => {
                     e.preventDefault();
+                    if (signAs === 'id') {
+                      setEmailBusy(true);
+                      void signInStaffId(staffCode, staffKind === 'pin' ? staffSecret : passwordAuth, staffKind).finally(() =>
+                        setEmailBusy(false),
+                      );
+                      return;
+                    }
                     void submitEmailAuth();
                   }}
                 >
-                  <label className="auth-stagger">
-                    Email
-                    <input
-                      type="email"
-                      value={emailAuth}
-                      onChange={(e) => setEmailAuth(e.target.value)}
-                      placeholder="you@company.com"
-                      autoComplete="username"
-                      required
+                  <div className={`auth-toggle auth-stagger${signAs === 'id' ? ' is-id' : ''}`} role="group" aria-label="Email or ID">
+                    <button
+                      type="button"
+                      className={signAs === 'email' ? 'active' : ''}
                       disabled={emailBusy}
-                    />
-                  </label>
-                  <label className="auth-stagger">
-                    Password
-                    <input
-                      type="password"
-                      value={passwordAuth}
-                      onChange={(e) => setPasswordAuth(e.target.value)}
-                      placeholder="Password"
-                      autoComplete="current-password"
-                      required
-                      minLength={6}
+                      onClick={() => {
+                        setSignAs('email');
+                        setStaffKind('password');
+                      }}
+                    >
+                      Email
+                    </button>
+                    <button
+                      type="button"
+                      className={signAs === 'id' ? 'active' : ''}
                       disabled={emailBusy}
-                    />
-                  </label>
-                  <label className="remember-row auth-stagger">
-                    <input
-                      type="checkbox"
-                      checked={rememberLogin}
-                      onChange={(e) => setRememberLogin(e.target.checked)}
-                      disabled={emailBusy}
-                    />
-                    <span>Remember email &amp; password on this device</span>
-                  </label>
+                      onClick={() => {
+                        setSignAs('id');
+                        setStaffKind('pin');
+                      }}
+                    >
+                      ID
+                    </button>
+                  </div>
+                  <div key={`${signAs}-${staffKind}`} className="auth-swap stack">
+                    {signAs === 'id' ? (
+                      <label>
+                        Use
+                        <FieldSelect
+                          value={staffKind}
+                          disabled={emailBusy}
+                          onChange={(v) => setStaffKind(v as 'password' | 'pin')}
+                          options={[
+                            { value: 'password', label: 'Password' },
+                            { value: 'pin', label: '4-digit code' },
+                          ]}
+                        />
+                      </label>
+                    ) : null}
+                    <label>
+                      {signAs === 'id' ? 'Staff ID' : 'Email'}
+                      <input
+                        type={signAs === 'id' ? 'text' : 'email'}
+                        value={signAs === 'id' ? staffCode : emailAuth}
+                        onChange={(e) => (signAs === 'id' ? setStaffCode(e.target.value) : setEmailAuth(e.target.value))}
+                        placeholder={signAs === 'id' ? 'AL-015' : 'you@company.com'}
+                        autoComplete="username"
+                        required
+                        disabled={emailBusy}
+                      />
+                    </label>
+                    <label>
+                      {staffKind === 'pin' ? '4-digit code' : 'Password'}
+                      <input
+                        type={staffKind === 'pin' ? 'text' : 'password'}
+                        inputMode={staffKind === 'pin' ? 'numeric' : undefined}
+                        maxLength={staffKind === 'pin' ? 4 : undefined}
+                        value={staffKind === 'pin' ? staffSecret : passwordAuth}
+                        onChange={(e) =>
+                          staffKind === 'pin' ? setStaffSecret(e.target.value) : setPasswordAuth(e.target.value)
+                        }
+                        placeholder={staffKind === 'pin' ? '4 digits' : 'Password'}
+                        autoComplete={staffKind === 'pin' ? 'one-time-code' : 'current-password'}
+                        required
+                        minLength={staffKind === 'pin' ? 4 : 6}
+                        disabled={emailBusy}
+                      />
+                    </label>
+                  </div>
+                  {signAs === 'email' ? (
+                    <label className="remember-row auth-stagger">
+                      <input
+                        type="checkbox"
+                        checked={rememberLogin}
+                        onChange={(e) => setRememberLogin(e.target.checked)}
+                        disabled={emailBusy}
+                      />
+                      <span>Remember on this device</span>
+                    </label>
+                  ) : null}
                   <button type="submit" className="btn primary btn-block auth-stagger" disabled={emailBusy}>
-                    {emailBusy ? 'Please wait…' : 'Sign in with email'}
+                    {emailBusy ? 'Please wait…' : 'Sign in'}
                   </button>
+                  <button
+                    type="button"
+                    className="forgot-link auth-stagger"
+                    disabled={emailBusy || !(signAs === 'id' ? staffCode : emailAuth).trim()}
+                    onClick={() => void sendReset(staffKind === 'pin' ? 'pin' : 'password')}
+                  >
+                    Forgot?
+                  </button>
+                  {forgotNote ? <p className="muted" style={{ margin: 0 }}>{forgotNote}</p> : null}
                 </form>
                 <button
                   type="button"

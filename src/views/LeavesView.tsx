@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { addDays, format, parseISO } from 'date-fns';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -74,6 +75,10 @@ export function LeavesView({
   const [err, setErr] = useState<string | null>(null);
   const [warn, setWarn] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Leave | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelWho, setCancelWho] = useState('');
+  const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [savedStamp, setSavedStamp] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [highlightReqId, setHighlightReqId] = useState<string | null>(null);
@@ -411,9 +416,35 @@ export function LeavesView({
     );
   };
 
-  const cancelExisting = async (src: Leave) => {
-    if (!user) return;
-    const next: Leave = { ...src, status: 'Cancelled', decidedAt: nowISO(), decidedBy: user.uid };
+  const openCancel = (src: Leave, who = '') => {
+    const actor = personName(profile?.displayName, profile?.email || user?.email || '');
+    setCancelTarget(src);
+    setCancelReason('');
+    setCancelWho(who || actor);
+    setCancelErr(null);
+  };
+
+  const confirmCancel = async () => {
+    if (!user || !cancelTarget) return;
+    const reason = cancelReason.trim();
+    const who = cancelWho.trim();
+    if (!who) {
+      setCancelErr('Enter who requested this cancellation');
+      return;
+    }
+    if (!reason) {
+      setCancelErr('Enter the reason for cancelling this leave');
+      return;
+    }
+    const src = cancelTarget;
+    const next: Leave = {
+      ...src,
+      status: 'Cancelled',
+      decidedAt: nowISO(),
+      decidedBy: user.uid,
+      cancelReason: reason,
+      cancelRequestedBy: who,
+    };
     await saveLeave(next, user.uid, src);
     if (src.fromReq) {
       const [uid, reqId] = src.fromReq.replace('portal/', '').split('/req/');
@@ -421,11 +452,13 @@ export function LeavesView({
         await updateStaffRequest(uid, reqId, {
           status: 'Cancelled',
           decidedAt: nowISO(),
-          hrNote: 'Leave cancelled from the desk.',
+          hrNote: `Cancelled. Requested by ${who}. Reason: ${reason}`,
         });
         await refreshStaffReqs();
       }
     }
+    if (editing?.ref === src.ref) setEditing(null);
+    setCancelTarget(null);
   };
 
   const extendLeave = (src: Leave) => {
@@ -527,21 +560,7 @@ export function LeavesView({
                     <button
                       type="button"
                       className="btn danger"
-                      onClick={() => {
-                        void saveLeave(
-                          { ...official, status: 'Cancelled', decidedAt: nowISO(), decidedBy: user.uid },
-                          user.uid,
-                          official,
-                        ).then(async () => {
-                          if (s.req.id) {
-                            await updateStaffRequest(s.uid, s.req.id, {
-                              status: 'Cancelled',
-                              hrNote: 'Leave record cancelled',
-                            });
-                          }
-                          await refreshStaffReqs();
-                        });
-                      }}
+                      onClick={() => openCancel(official, s.empName)}
                     >
                       Cancel the leave record
                     </button>
@@ -686,7 +705,7 @@ export function LeavesView({
                           <button type="button" className="btn" onClick={() => extendLeave(l)}>
                             Extend
                           </button>
-                          <button type="button" className="btn danger" onClick={() => void cancelExisting(l)}>
+                          <button type="button" className="btn danger" onClick={() => openCancel(l)}>
                             Cancel
                           </button>
                         </>
@@ -744,7 +763,7 @@ export function LeavesView({
                   <button type="button" className="btn" onClick={() => extendLeave(editing)}>
                     Extend leave
                   </button>
-                  <button type="button" className="btn danger" onClick={() => void persist('Cancelled')}>
+                  <button type="button" className="btn danger" onClick={() => openCancel(editing)}>
                     Cancel leave
                   </button>
                 </>
@@ -1158,6 +1177,43 @@ export function LeavesView({
           </div>
         )}
       </SideSheet>
+
+      {cancelTarget &&
+        createPortal(
+        <div className="dialog" role="dialog" aria-modal="true" onClick={() => setCancelTarget(null)}>
+          <div className="dialog-card stack" onClick={(e) => e.stopPropagation()}>
+            <h3>Cancel this leave?</h3>
+            <p className="muted" style={{ margin: 0 }}>
+              {cancelTarget.ref} · {cancelTarget.empName} · {cancelTarget.type}
+              <br />
+              {cancelTarget.start} to {cancelTarget.end} ({cancelTarget.days} days) · {cancelTarget.status}
+            </p>
+            <label>
+              Who requested the cancellation
+              <input value={cancelWho} onChange={(e) => setCancelWho(e.target.value)} />
+            </label>
+            <label>
+              Reason
+              <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+            </label>
+            {cancelErr ? <p className="err">{cancelErr}</p> : null}
+            <div className="row">
+              <button type="button" className="btn" onClick={() => setCancelTarget(null)}>
+                Keep leave
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={!cancelWho.trim() || !cancelReason.trim()}
+                onClick={() => void confirmCancel()}
+              >
+                Cancel leave
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+        )}
 
       <ConfirmDialog
         open={confirmDel}

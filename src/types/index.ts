@@ -124,6 +124,8 @@ export interface Employee {
   /** HR approver employee code for leave approvals */
   hrCode?: string;
   uid?: string;
+  /** A 4-digit desk login code is set for this staff member. The code itself is not stored here. */
+  pinSet?: boolean;
   /** Staff profile photo (Firebase Storage download URL) */
   photoURL?: string;
   notes?: string;
@@ -170,6 +172,9 @@ export interface Leave {
   createdBy?: string;
   decidedAt?: string;
   decidedBy?: string;
+  /** Why this leave was cancelled, and who asked for the cancellation */
+  cancelReason?: string;
+  cancelRequestedBy?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -298,6 +303,11 @@ export interface Separation {
   status: SeparationStatus;
   lastDay: string;
   noticeDays?: number;
+  /** Finished, Not finished, or In progress */
+  handoverStatus?: string;
+  /** Staff member responsible for the work after this person leaves */
+  responsible?: string;
+  responsibleName?: string;
   reason?: string;
   extraReasons?: string[];
   docURL?: string;

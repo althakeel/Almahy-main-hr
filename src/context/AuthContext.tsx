@@ -13,6 +13,7 @@ import {
   createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -37,6 +38,7 @@ interface AuthState {
   signInGoogle: () => Promise<void>;
   signInGoogleRedirect: () => Promise<void>;
   signInEmail: (email: string, password: string) => Promise<void>;
+  signInStaffId: (code: string, secret: string, kind: 'password' | 'pin') => Promise<void>;
   createEmailAccount: (email: string, password: string, displayName?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -255,6 +257,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const signInStaffId = async (code: string, secret: string, kind: 'password' | 'pin') => {
+    setError(null);
+    setConnection('waiting');
+    try {
+      const res = await fetch('/api/staff-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(kind === 'pin' ? { code, pin: secret } : { code, password: secret }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; customToken?: string; email?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not sign in');
+      if (data.customToken) await signInWithCustomToken(auth, data.customToken);
+      else if (data.email && kind === 'password') await signInWithEmailAndPassword(auth, data.email, secret);
+      else throw new Error(data.error || 'Could not sign in');
+    } catch (e) {
+      setError(authErrorMessage(e));
+      setConnection('disconnected');
+      throw e;
+    }
+  };
+
   const createEmailAccount = async (email: string, password: string, displayName?: string) => {
     setError(null);
     setConnection('waiting');
@@ -289,6 +312,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInGoogle,
       signInGoogleRedirect,
       signInEmail,
+      signInStaffId,
       createEmailAccount,
       logout,
       refreshProfile,

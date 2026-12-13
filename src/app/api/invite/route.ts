@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { randomInt } from 'node:crypto';
 import { setEmployeePassword } from '../../../lib/adminAuth';
+import { saveStaffPin } from '../../../lib/staffLogin';
 
 export const runtime = 'nodejs';
 
@@ -12,9 +14,11 @@ type Body = {
   appUrl?: string;
   token?: string;
   password?: string;
+  empCode?: string;
+  pin?: string;
 };
 
-function buildMessage(body: Body & { password?: string }) {
+function buildMessage(body: Body & { password?: string; pin?: string; empCode?: string }) {
   const appUrl = (body.appUrl || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(
     /\/$/,
     '',
@@ -36,6 +40,9 @@ function buildMessage(body: Body & { password?: string }) {
     body.password
       ? `• Email & password — Email: ${body.email}  Password: ${body.password}`
       : `• Email & password — create an account on the login page with this same email`,
+    body.pin && body.empCode
+      ? `• Staff ID & 4-digit code — ID: ${body.empCode}  Code: ${body.pin}`
+      : '',
     ``,
     body.role === 'employee'
       ? `As Employee you only see your own portal (leave, balance, check-in/out). You cannot see other staff data.`
@@ -178,6 +185,17 @@ export async function POST(req: Request) {
     }
 
     const password = (body.password || '').trim();
+    const pin = (body.pin || '').trim();
+    const empCode = (body.empCode || '').trim();
+    if (pin && !/^\d{4}$/.test(pin)) {
+      return NextResponse.json({ ok: false, error: 'The code must be 4 digits' }, { status: 400 });
+    }
+    if (pin && !empCode) {
+      return NextResponse.json(
+        { ok: false, error: 'Link a staff member before saving a 4-digit code' },
+        { status: 400 },
+      );
+    }
     let accountNote: string | undefined;
     if (password) {
       if (password.length < 6) {
@@ -186,7 +204,7 @@ export async function POST(req: Request) {
           { status: 400 },
         );
       }
-      const adminSet = await setEmployeePassword(email, password);
+      const adminSet = await setEmployeePassword(email, password, body.empName);
       if (adminSet.ok) {
         accountNote = adminSet.created
           ? 'Email/password account created.'
@@ -206,10 +224,26 @@ export async function POST(req: Request) {
       }
     }
 
+    if (pin && !password) {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const hidden = Array.from({ length: 10 }, () => alphabet[randomInt(alphabet.length)]).join('');
+      await setEmployeePassword(email, hidden, body.empName);
+    }
+
+    if (pin) {
+      const saved = await saveStaffPin(empCode, pin);
+      if (!saved.ok) {
+        return NextResponse.json({ ok: false, error: saved.error }, { status: 400 });
+      }
+      accountNote = accountNote ? `${accountNote} 4-digit code saved.` : '4-digit code saved.';
+    }
+
     const { subject, text, appUrl } = buildMessage({
       ...body,
       email,
       password: password || undefined,
+      pin: pin || undefined,
+      empCode: empCode || undefined,
     });
     const roleLabel = body.role === 'hr' ? 'HR (Editor)' : 'Employee';
     const roleHint =
@@ -223,11 +257,16 @@ export async function POST(req: Request) {
               <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#9a7635;font-weight:700;margin-bottom:8px">Your login</div>
               <strong>Email</strong> &nbsp; ${escapeHtml(email)}<br/>
               <strong>Password</strong> &nbsp; ${escapeHtml(password)}
+              ${pin && empCode ? `<br/><strong>Staff ID</strong> &nbsp; ${escapeHtml(empCode)}<br/><strong>4-digit code</strong> &nbsp; ${escapeHtml(pin)}` : ''}
             </td></tr>
           </table>
         </td></tr>`
       : `<tr><td style="padding:0 36px 20px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:13px;color:#6b5e55;line-height:1.55">
-          No password set yet — on the login page choose <strong>Create account</strong> with <strong>${escapeHtml(email)}</strong>.
+          ${
+            pin && empCode
+              ? `<strong>Staff ID</strong> ${escapeHtml(empCode)}<br/><strong>4-digit code</strong> ${escapeHtml(pin)}<br/>On the login page choose <strong>ID</strong>, then the 4-digit code.`
+              : `No password set yet — on the login page choose <strong>Create account</strong> with <strong>${escapeHtml(email)}</strong>.`
+          }
         </td></tr>`;
 
     const html = `<!DOCTYPE html>

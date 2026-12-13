@@ -84,7 +84,7 @@ export async function POST(req: Request) {
     const password = (body.password || '').trim();
 
     const { setEmployeePassword } = await import('../../../lib/adminAuth');
-    const result = await setEmployeePassword(email, password);
+    const result = await setEmployeePassword(email, password, body.empName);
     if (!result.ok) {
       return jsonError(result.error, 400);
     }

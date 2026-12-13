@@ -8,7 +8,10 @@ type AdminAuth = {
     email: string;
     password: string;
     emailVerified?: boolean;
+    displayName?: string;
   }) => Promise<{ uid: string }>;
+  createCustomToken: (uid: string) => Promise<string>;
+  verifyIdToken: (token: string) => Promise<{ uid: string; email?: string }>;
 };
 
 let cachedAuth: AdminAuth | null | undefined;
@@ -38,7 +41,7 @@ function loadServiceAccount(): Record<string, unknown> | null {
   return null;
 }
 
-async function getAdminAuth(): Promise<AdminAuth | null> {
+export async function getAdminAuth(): Promise<AdminAuth | null> {
   if (cachedAuth !== undefined) return cachedAuth;
   try {
     const sa = loadServiceAccount();
@@ -60,10 +63,45 @@ async function getAdminAuth(): Promise<AdminAuth | null> {
   }
 }
 
+/** Write the Access row and staff link so a new login shows in Staff access and can open the desk. */
+export async function grantEmployeeAccess(uid: string, email: string, name?: string): Promise<void> {
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const db = getFirestore();
+  const now = new Date().toISOString();
+  const clean = email.trim().toLowerCase();
+  const userRef = db.collection('users').doc(uid);
+  const snap = await userRef.get();
+  const prev = snap.exists ? String(snap.data()?.role || '') : '';
+  const role = prev === 'hr' || prev === 'owner' ? prev : 'employee';
+  await userRef.set(
+    {
+      uid,
+      email: clean,
+      displayName: name || String(snap.data()?.displayName || '') || clean,
+      role,
+      updatedAt: now,
+      ...(snap.exists ? {} : { createdAt: now }),
+    },
+    { merge: true },
+  );
+
+  const want = clean;
+  const emps = await db.collection('employees').get();
+  for (const row of emps.docs) {
+    const data = row.data();
+    const blob = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+    if (!want || !blob.includes(want)) continue;
+    if (data.uid && data.uid !== uid) continue;
+    await row.ref.set({ uid, updatedAt: now }, { merge: true });
+    break;
+  }
+}
+
 /** Create or update Firebase Auth email/password for a staff mailbox. */
 export async function setEmployeePassword(
   email: string,
   password: string,
+  name?: string,
 ): Promise<{ ok: true; created: boolean; uid: string } | { ok: false; error: string }> {
   const clean = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
@@ -95,6 +133,7 @@ export async function setEmployeePassword(
     try {
       const existing = await auth.getUserByEmail(clean);
       await auth.updateUser(existing.uid, { password });
+      await grantEmployeeAccess(existing.uid, clean, name);
       return { ok: true, created: false, uid: existing.uid };
     } catch (e) {
       const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: string }).code) : '';
@@ -106,7 +145,9 @@ export async function setEmployeePassword(
       email: clean,
       password,
       emailVerified: false,
+      displayName: name || undefined,
     });
+    await grantEmployeeAccess(created.uid, clean, name);
     return { ok: true, created: true, uid: created.uid };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not set password' };

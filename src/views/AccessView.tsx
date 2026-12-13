@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { linkEmployeeLogin, setUserRole, unlinkEmployeeLogin } from '../lib/firestore';
@@ -14,6 +14,17 @@ type PwApi = {
   mailto?: string;
 };
 
+function firstEmail(...parts: Array<string | undefined>): string {
+  for (const part of parts) {
+    const hit = (part || '')
+      .split(/[/,;\s]+/)
+      .map((s) => s.trim().toLowerCase())
+      .find((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+    if (hit) return hit;
+  }
+  return '';
+}
+
 function genPassword() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   let out = '';
@@ -27,7 +38,12 @@ export function AccessView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [pwEmail, setPwEmail] = useState('');
   const [pwPass, setPwPass] = useState('');
+  const [pwPin, setPwPin] = useState('');
+  const [pwStaff, setPwStaff] = useState('');
   const [pwName, setPwName] = useState('');
+  const [staffQ, setStaffQ] = useState('');
+  const [staffOpen, setStaffOpen] = useState(false);
+  const staffRef = useRef<HTMLDivElement>(null);
   const [pwSend, setPwSend] = useState(true);
   const [pwBusy, setPwBusy] = useState(false);
   const [pwNote, setPwNote] = useState<string | null>(null);
@@ -42,16 +58,77 @@ export function AccessView() {
   const staffChoices = useMemo(
     () =>
       employees
-        .filter((e) => !e.archived)
+        .filter((e) => !e.archived && e.name)
         .map((e) => ({
           code: e.code,
           name: e.name,
-          email: (e.mail_c || e.mail_p || '').trim().toLowerCase(),
+          email: firstEmail(e.mail_c, e.mail_p),
         }))
-        .filter((e) => e.email)
         .sort((a, b) => a.name.localeCompare(b.name)),
     [employees],
   );
+
+  const staffShown = useMemo(() => {
+    const q = staffQ.trim().toLowerCase();
+    if (!q) return staffChoices;
+    return staffChoices.filter((e) => `${e.name} ${e.code} ${e.email}`.toLowerCase().includes(q));
+  }, [staffChoices, staffQ]);
+
+  const picked = staffChoices.find((e) => e.code === pwStaff);
+
+  useEffect(() => {
+    if (!staffOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!staffRef.current?.contains(e.target as Node)) setStaffOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [staffOpen]);
+
+  const pickStaff = (code: string) => {
+    const row = staffChoices.find((x) => x.code === code);
+    setPwStaff(code);
+    setStaffQ('');
+    setStaffOpen(false);
+    if (!row) return;
+    setPwName(row.name);
+    if (row.email) setPwEmail(row.email);
+    if (!pwPass) setPwPass(genPassword());
+  };
+
+  const setCodeFor = async () => {
+    setPwErr(null);
+    setPwNote(null);
+    if (!pwStaff) {
+      setPwErr('Pick the staff member first');
+      return;
+    }
+    if (!/^\d{4}$/.test(pwPin)) {
+      setPwErr('The code must be 4 digits');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const token = await user?.getIdToken();
+      const res = await fetch('/api/staff-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
+        body: JSON.stringify({ code: pwStaff, pin: pwPin, email: pwSend }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; emailed?: boolean };
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the code');
+      setPwNote(
+        data.emailed
+          ? `4-digit code saved for ${picked?.name || pwStaff} and emailed.`
+          : data.error || `4-digit code saved for ${picked?.name || pwStaff}.`,
+      );
+      setPwPin('');
+    } catch (e) {
+      setPwErr(e instanceof Error ? e.message : 'Could not save the code');
+    } finally {
+      setPwBusy(false);
+    }
+  };
 
   const setPasswordFor = async (input: {
     email: string;
@@ -130,7 +207,7 @@ export function AccessView() {
         <div className="panel stack" id="reset-password">
           <h3>Reset / give password</h3>
           <p className="muted" style={{ margin: 0 }}>
-            Create or reset an employee email/password login, then email them the new password.
+            Pick any staff member, then set a password or a 4-digit code. People with no email are listed too.
           </p>
           {pwErr ? (
             <div className="error-box" role="alert">
@@ -158,26 +235,43 @@ export function AccessView() {
           ) : null}
           <div className="form-grid">
             <label>
-              Staff (optional)
-              <select
-                value=""
-                disabled={pwBusy}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  const row = staffChoices.find((x) => x.code === code);
-                  if (!row) return;
-                  setPwEmail(row.email);
-                  setPwName(row.name);
-                  if (!pwPass) setPwPass(genPassword());
-                }}
-              >
-                <option value="">Pick from register…</option>
-                {staffChoices.map((e) => (
-                  <option key={e.code} value={e.code}>
-                    {e.name} · {e.email}
-                  </option>
-                ))}
-              </select>
+              Staff
+              <div className={`field-select${staffOpen ? ' open' : ''}`} ref={staffRef}>
+                <input
+                  className="field-select-btn"
+                  disabled={pwBusy}
+                  placeholder="Search name, ID, or email"
+                  value={staffOpen ? staffQ : picked ? `${picked.name} · ${picked.code}` : ''}
+                  onFocus={() => {
+                    setStaffQ('');
+                    setStaffOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setStaffQ(e.target.value);
+                    setStaffOpen(true);
+                  }}
+                />
+                {staffOpen && (
+                  <ul className="field-select-menu field-select-menu--tall" role="listbox">
+                    {staffShown.length === 0 ? <li className="field-select-empty">No staff match</li> : null}
+                    {staffShown.map((e) => (
+                      <li key={e.code}>
+                        <button
+                          type="button"
+                          className={`field-select-opt${e.code === pwStaff ? ' is-selected' : ''}`}
+                          onClick={() => pickStaff(e.code)}
+                        >
+                          {e.name}
+                          <span className="field-select-sub">
+                            {e.code}
+                            {e.email ? ` · ${e.email}` : ' · No email'}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </label>
             <label>
               Login email
@@ -201,6 +295,18 @@ export function AccessView() {
               />
             </label>
             <label>
+              4-digit code
+              <input
+                inputMode="numeric"
+                maxLength={4}
+                value={pwPin}
+                disabled={pwBusy}
+                placeholder="4 digits"
+                autoComplete="off"
+                onChange={(e) => setPwPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              />
+            </label>
+            <label>
               Staff name (for email)
               <input
                 value={pwName}
@@ -218,7 +324,7 @@ export function AccessView() {
                 disabled={pwBusy}
                 onChange={(e) => setPwSend(e.target.checked)}
               />
-              <span>Email the new password</span>
+              <span>Email the new password or code</span>
             </label>
             <button
               type="button"
@@ -242,6 +348,9 @@ export function AccessView() {
               }
             >
               {pwBusy ? 'Saving…' : 'Set password'}
+            </button>
+            <button type="button" className="btn" disabled={pwBusy} onClick={() => void setCodeFor()}>
+              Set code
             </button>
           </div>
         </div>
@@ -295,12 +404,16 @@ export function AccessView() {
               <th>Role</th>
               <th>Link employee</th>
               <th>Status</th>
+              <th>Code</th>
               {canEditHr ? <th>Password</th> : null}
             </tr>
           </thead>
           <tbody>
             {users.map((u) => {
-              const linked = employees.find((e) => e.uid === u.uid);
+              const mail = u.email.trim().toLowerCase();
+              const linked =
+                employees.find((e) => e.uid === u.uid) ||
+                employees.find((e) => firstEmail(e.mail_c, e.mail_p) === mail);
               return (
                 <tr key={u.uid}>
                   <td>
@@ -375,6 +488,7 @@ export function AccessView() {
                       {linked ? 'Linked' : 'Waiting'}
                     </span>
                   </td>
+                  <td>{linked?.pinSet ? 'Set' : '—'}</td>
                   {canEditHr ? (
                     <td>
                       <div className="row" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
@@ -410,6 +524,32 @@ export function AccessView() {
                 </tr>
               );
             })}
+            {employees
+              .filter((e) => {
+                if (e.archived || !e.pinSet) return false;
+                const mail = firstEmail(e.mail_c, e.mail_p);
+                return !users.some(
+                  (u) => u.uid === e.uid || (mail && u.email.trim().toLowerCase() === mail),
+                );
+              })
+              .map((e) => (
+                <tr key={`code-${e.code}`}>
+                  <td>
+                    <strong>{e.name}</strong>
+                    <div className="muted">{e.code}</div>
+                  </td>
+                  <td>{firstEmail(e.mail_c, e.mail_p) || '—'}</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>Employee</td>
+                  <td>{e.code}</td>
+                  <td>
+                    <span className="pill pill-green">Code saved</span>
+                  </td>
+                  <td>Set</td>
+                  {canEditHr ? <td className="muted">Set a password to open full desk access</td> : null}
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>

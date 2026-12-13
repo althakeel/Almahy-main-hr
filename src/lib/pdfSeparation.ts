@@ -91,6 +91,10 @@ export function downloadSeparationPdf(sep: Separation, emp: Employee) {
   y += 5;
   doc.text(`Handover to: ${safe(sep.coverName || sep.cover) || '-'}`, left, y);
   y += 5;
+  doc.text(`Handover finished: ${safe(sep.handoverStatus) || '-'}`, left, y);
+  y += 5;
+  doc.text(`Responsible after exit: ${safe(sep.responsibleName || sep.responsible) || '-'}`, left, y);
+  y += 5;
   const handover = safe(sep.handover) || '-';
   const wrapped = doc.splitTextToSize(`Handover notes: ${handover}`, right - left);
   doc.text(wrapped, left, y);

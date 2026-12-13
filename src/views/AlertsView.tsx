@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { buildAlerts, visaStatus } from '../lib/visa';
 import { SheetImportPanel } from '../components/SheetImportPanel';
-import { SideSheet } from '../components/SideSheet';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
 import type { LeaveApproval, Separation } from '../types';
 import { TRACKED_STATUSES } from '../types';
@@ -12,6 +12,7 @@ import { applyExitToEmployee, makeSeparationRef } from '../lib/separation';
 import { saveEmployee, saveSeparation } from '../lib/firestore';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { EmployeePicker } from '../components/EmployeePicker';
+import { FieldSelect } from '../components/FieldSelect';
 
 const P = {
   coral: '#e65747',
@@ -137,6 +138,18 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
     if (!terminate || !user || !isOwner) return;
     if (!terminate.emp || !terminate.lastDay) {
       setTermErr('Employee and last working day are required');
+      return;
+    }
+    if (terminate.noticeDays == null || terminate.noticeDays < 0) {
+      setTermErr('Enter how many days they still have to work');
+      return;
+    }
+    if (!terminate.handoverStatus) {
+      setTermErr('Say whether the handover is finished');
+      return;
+    }
+    if (!terminate.responsible) {
+      setTermErr('Choose who is responsible for the work after they leave');
       return;
     }
     if (!terminate.reason?.trim()) {
@@ -572,47 +585,20 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
         </div>
       </section>
 
-      {isOwner && (
-        <SideSheet
-          open={!!terminate}
-          wide
-          title="Terminate employment"
-          subtitle="Owner-only · marks staff as Left"
-          onClose={() => setTerminate(null)}
-          footer={
-            terminate && (
-              <div className="row" style={{ justifyContent: 'space-between', width: '100%' }}>
-                <button type="button" className="btn" onClick={() => setTerminate(null)}>
-                  Cancel
-                </button>
-                <div className="row">
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      if (!termEmp) {
-                        setTermErr('Choose an employee first');
-                        return;
-                      }
-                      downloadSeparationPdf(terminate, termEmp);
-                    }}
-                  >
-                    Download PDF
-                  </button>
-                  <button
-                    type="button"
-                    className="btn danger"
-                    disabled={termSaving}
-                    onClick={() => void confirmTermination()}
-                  >
-                    {termSaving ? 'Saving…' : 'Confirm termination'}
-                  </button>
+      {isOwner && terminate &&
+        createPortal(
+          <div className="dialog" role="dialog" aria-modal="true" onClick={() => setTerminate(null)}>
+            <div className="dialog-card dialog-card--form term-popup" onClick={(e) => e.stopPropagation()}>
+              <div className="dialog-form-head">
+                <div>
+                  <h3 style={{ margin: 0 }}>Terminate employment</h3>
+                  <p className="muted" style={{ margin: '0.2rem 0 0' }}>Owner-only · marks staff as Left</p>
                 </div>
+                <button type="button" className="btn" onClick={() => setTerminate(null)}>
+                  Close
+                </button>
               </div>
-            )
-          }
-        >
-          {terminate && (
+              <div className="dialog-form-body">
             <div className="stack leave-form-wrap">
               {termErr && (
                 <div className="error-box" role="alert">
@@ -695,7 +681,29 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
                       <input
                         type="date"
                         value={terminate.lastDay}
-                        onChange={(e) => setTerminate({ ...terminate, lastDay: e.target.value })}
+                        onChange={(e) => {
+                          const lastDay = e.target.value;
+                          const start = new Date(`${today}T12:00:00`);
+                          const end = new Date(`${lastDay}T12:00:00`);
+                          const noticeDays = Number.isNaN(end.getTime())
+                            ? terminate.noticeDays
+                            : Math.max(0, Math.round((end.getTime() - start.getTime()) / 86400000));
+                          setTerminate({ ...terminate, lastDay, noticeDays });
+                        }}
+                      />
+                    </label>
+                    <label>
+                      Days still to work
+                      <input
+                        type="number"
+                        min={0}
+                        value={terminate.noticeDays ?? ''}
+                        onChange={(e) =>
+                          setTerminate({
+                            ...terminate,
+                            noticeDays: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                          })
+                        }
                       />
                     </label>
                     <label>
@@ -703,6 +711,19 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
                       <input
                         value={terminate.contact || ''}
                         onChange={(e) => setTerminate({ ...terminate, contact: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Handover finished
+                      <FieldSelect
+                        value={terminate.handoverStatus || ''}
+                        placeholder="Select…"
+                        options={[
+                          { value: 'Finished', label: 'Finished' },
+                          { value: 'In progress', label: 'In progress' },
+                          { value: 'Not finished', label: 'Not finished' },
+                        ]}
+                        onChange={(handoverStatus) => setTerminate({ ...terminate, handoverStatus })}
                       />
                     </label>
                     <label>
@@ -716,36 +737,91 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
                         }
                       />
                     </label>
+                    <label>
+                      Responsible after they leave
+                      <EmployeePicker
+                        employees={employees}
+                        value={terminate.responsible || ''}
+                        excludeCode={terminate.emp}
+                        onChange={(code, name) =>
+                          setTerminate({ ...terminate, responsible: code, responsibleName: name })
+                        }
+                      />
+                    </label>
                   </div>
-                  <label>
-                    Reason (required)
-                    <textarea
-                      value={terminate.reason || ''}
-                      onChange={(e) => setTerminate({ ...terminate, reason: e.target.value })}
-                      placeholder="Why is employment ending?"
-                    />
-                  </label>
-                  <label>
-                    Handover notes
-                    <textarea
-                      value={terminate.handover || ''}
-                      onChange={(e) => setTerminate({ ...terminate, handover: e.target.value })}
-                    />
-                  </label>
+                  <div className="form-grid">
+                    <label>
+                      Reason (required)
+                      <textarea
+                        rows={2}
+                        value={terminate.reason || ''}
+                        onChange={(e) => setTerminate({ ...terminate, reason: e.target.value })}
+                        placeholder="Why is employment ending?"
+                      />
+                    </label>
+                    <label>
+                      Handover notes
+                      <textarea
+                        rows={2}
+                        value={terminate.handover || ''}
+                        onChange={(e) => setTerminate({ ...terminate, handover: e.target.value })}
+                      />
+                    </label>
+                  </div>
                 </section>
 
                 <section className="leave-sec">
                   <h3>3. Effect</h3>
                   <p className="leave-decl">
                     Confirming marks this employee as <strong>Left</strong> with reason{' '}
-                    <strong>Terminated</strong>. Owner-only — no manager or HR approval needed.
+                    <strong>Terminated</strong>. They work{' '}
+                    <strong>{terminate.noticeDays ?? '—'} days</strong> until {terminate.lastDay}. Handover is{' '}
+                    <strong>{terminate.handoverStatus || 'not set'}</strong>
+                    {terminate.responsibleName ? (
+                      <>
+                        . <strong>{terminate.responsibleName}</strong> is responsible for the work after they leave.
+                      </>
+                    ) : (
+                      '.'
+                    )}{' '}
+                    Owner-only — no manager or HR approval needed.
                   </p>
                 </section>
               </div>
             </div>
-          )}
-        </SideSheet>
-      )}
+              </div>
+              <div className="dialog-form-foot row">
+                <button type="button" className="btn" onClick={() => setTerminate(null)}>
+                  Cancel
+                </button>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      if (!termEmp) {
+                        setTermErr('Choose an employee first');
+                        return;
+                      }
+                      downloadSeparationPdf(terminate, termEmp);
+                    }}
+                  >
+                    Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger"
+                    disabled={termSaving}
+                    onClick={() => void confirmTermination()}
+                  >
+                    {termSaving ? 'Saving…' : 'Confirm termination'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

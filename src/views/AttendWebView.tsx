@@ -14,6 +14,7 @@ import { nowHM, nowISO, todayISO } from '../lib/dates';
 import { BrandLogo } from '../components/BrandLogo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
+import { FieldSelect } from '../components/FieldSelect';
 
 export function AttendWebView() {
   const {
@@ -24,12 +25,18 @@ export function AttendWebView() {
     error,
     signInGoogle,
     signInEmail,
+    signInStaffId,
     logout,
   } = useAuth();
   const [portal, setPortal] = useState<PortalDoc>({});
   const [att, setAtt] = useState<AttMonth>({ days: {} });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [staffCode, setStaffCode] = useState('');
+  const [staffSecret, setStaffSecret] = useState('');
+  const [staffKind, setStaffKind] = useState<'password' | 'pin'>('password');
+  const [signAs, setSignAs] = useState<'email' | 'id'>('email');
+  const [forgotNote, setForgotNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [punchMsg, setPunchMsg] = useState<string | null>(null);
@@ -63,11 +70,36 @@ export function AttendWebView() {
     };
   }, [user, ym]);
 
-  const doEmailSignIn = async () => {
+  const resetByEmail = async (kind: 'password' | 'pin') => {
+    setBusy(true);
+    setForgotNote(null);
+    setAuthErr(null);
+    try {
+      const res = await fetch('/api/staff-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: (signAs === 'id' ? staffCode : email).trim(), kind }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; email?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the email');
+      setForgotNote(
+        kind === 'pin'
+          ? `A new 4-digit code was emailed to ${data.email}.`
+          : `A new password was emailed to ${data.email}.`,
+      );
+    } catch (e) {
+      setForgotNote(e instanceof Error ? e.message : 'Could not send the email');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitAttend = async () => {
     setAuthErr(null);
     setBusy(true);
     try {
-      await signInEmail(email.trim(), password);
+      if (signAs === 'id') await signInStaffId(staffCode, staffKind === 'pin' ? staffSecret : password, staffKind);
+      else await signInEmail(email.trim(), password);
     } catch (e) {
       setAuthErr(e instanceof Error ? e.message : 'Sign-in failed');
     } finally {
@@ -146,34 +178,81 @@ export function AttendWebView() {
             Check in and out from any phone or browser — same desk login as the PC app.
           </p>
           <div className="gate-rule" aria-hidden />
-          <label className="stack" style={{ gap: 6 }}>
-            <span className="muted">Email</span>
-            <input
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void doEmailSignIn();
+          <div className={`auth-toggle${signAs === 'id' ? ' is-id' : ''}`} role="group" aria-label="Email or ID">
+            <button
+              type="button"
+              className={signAs === 'email' ? 'active' : ''}
+              disabled={busy}
+              onClick={() => {
+                setSignAs('email');
+                setStaffKind('password');
               }}
-            />
-          </label>
-          <label className="stack" style={{ gap: 6 }}>
-            <span className="muted">Password</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void doEmailSignIn();
+            >
+              Email
+            </button>
+            <button
+              type="button"
+              className={signAs === 'id' ? 'active' : ''}
+              disabled={busy}
+              onClick={() => {
+                setSignAs('id');
+                setStaffKind('pin');
               }}
-            />
-          </label>
+            >
+              ID
+            </button>
+          </div>
+          <div key={`${signAs}-${staffKind}`} className="auth-swap stack">
+            {signAs === 'id' ? (
+              <label className="stack" style={{ gap: 6 }}>
+                <span className="muted">Use</span>
+                <FieldSelect
+                  value={staffKind}
+                  disabled={busy}
+                  onChange={(v) => setStaffKind(v as 'password' | 'pin')}
+                  options={[
+                    { value: 'password', label: 'Password' },
+                    { value: 'pin', label: '4-digit code' },
+                  ]}
+                />
+              </label>
+            ) : null}
+            <label className="stack" style={{ gap: 6 }}>
+              <span className="muted">{signAs === 'id' ? 'Staff ID' : 'Email'}</span>
+              <input
+                value={signAs === 'id' ? staffCode : email}
+                placeholder={signAs === 'id' ? 'AL-015' : 'you@company.com'}
+                onChange={(e) => (signAs === 'id' ? setStaffCode(e.target.value) : setEmail(e.target.value))}
+              />
+            </label>
+            <label className="stack" style={{ gap: 6 }}>
+              <span className="muted">{staffKind === 'pin' ? '4-digit code' : 'Password'}</span>
+              <input
+                type={staffKind === 'pin' ? 'text' : 'password'}
+                inputMode={staffKind === 'pin' ? 'numeric' : undefined}
+                maxLength={staffKind === 'pin' ? 4 : undefined}
+                value={staffKind === 'pin' ? staffSecret : password}
+                placeholder={staffKind === 'pin' ? '4 digits' : 'Password'}
+                onChange={(e) => (staffKind === 'pin' ? setStaffSecret(e.target.value) : setPassword(e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submitAttend();
+                }}
+              />
+            </label>
+          </div>
           {authErr ? <p className="err">{authErr}</p> : null}
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void doEmailSignIn()}>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void submitAttend()}>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
+          <button
+            type="button"
+            className="forgot-link"
+            disabled={busy || !(signAs === 'id' ? staffCode : email).trim()}
+            onClick={() => void resetByEmail(staffKind === 'pin' ? 'pin' : 'password')}
+          >
+            Forgot?
+          </button>
+          {forgotNote ? <p className="muted" style={{ margin: 0 }}>{forgotNote}</p> : null}
           <button type="button" className="btn btn-google" disabled={busy} onClick={() => void doGoogle()}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/google-g.png" alt="" className="btn-google-icon" />

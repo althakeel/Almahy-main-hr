@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { EmployeePicker } from '../components/EmployeePicker';
+import { FieldSelect } from '../components/FieldSelect';
 import {
   listenAttMonth,
   listenPortal,
@@ -87,12 +89,57 @@ export function PortalView() {
   const [resignErr, setResignErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [cancelAsk, setCancelAsk] = useState<StaffRequest | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
   const [ownLeaves, setOwnLeaves] = useState<Leave[]>([]);
   const [desk, setDesk] = useState<'home' | 'leave' | 'resign'>('home');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const [photoOk, setPhotoOk] = useState<string | null>(null);
+  const [codeChoice, setCodeChoice] = useState<'password' | 'pin' | 'email'>('password');
+  const [myPin, setMyPin] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinNote, setPinNote] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const saveLoginCode = async () => {
+    const code = (sum?.code || sum?.emp || '').trim();
+    if (!user || !code) {
+      setPinNote('HR has not linked your staff ID yet.');
+      return;
+    }
+    setPinBusy(true);
+    setPinNote(null);
+    try {
+      if (codeChoice === 'email') {
+        const res = await fetch('/api/staff-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: code, kind: 'pin' }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; email?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the email');
+        setPinNote(`A new 4-digit code was emailed to ${data.email}.`);
+        return;
+      }
+      const token = await user.getIdToken();
+      const res = await fetch('/api/staff-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(
+          codeChoice === 'password' ? { code, clear: true } : { code, pin: myPin },
+        ),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the code');
+      setMyPin('');
+      setPinNote(codeChoice === 'password' ? 'Sign in with your password.' : 'Code saved.');
+    } catch (e) {
+      setPinNote(e instanceof Error ? e.message : 'Could not save the code');
+    } finally {
+      setPinBusy(false);
+    }
+  };
 
   const today = todayISO();
   const ym = today.slice(0, 7);
@@ -337,17 +384,20 @@ export function PortalView() {
     setResignRef(makeSeparationRef('Resignation'));
   };
 
-  const cancelRequest = async (r: StaffRequest) => {
-    if (!user || !r.id) return;
+  const confirmCancelRequest = async () => {
+    if (!user || !cancelAsk?.id) return;
+    const reason = cancelReason.trim();
+    if (!reason) return;
+    const who = sum?.name || 'Employee';
     setErr(null);
-    await updateStaffRequest(user.uid, r.id, {
+    await updateStaffRequest(user.uid, cancelAsk.id, {
       status: 'Cancelled',
       decidedAt: nowISO(),
-      ...(r.status === 'Approved'
-        ? { hrNote: 'Employee cancelled this approved leave.' }
-        : {}),
+      hrNote: `Employee cancelled this leave. Requested by ${who}. Reason: ${reason}`,
     });
     setMsg('This leave was cancelled.');
+    setCancelAsk(null);
+    setCancelReason('');
   };
 
   const extendFromRequest = (r: StaffRequest) => {
@@ -502,6 +552,44 @@ export function PortalView() {
             Check out
           </button>
         </div>
+      </div>
+
+      <div className="panel">
+        <div className="row" style={{ alignItems: 'flex-end', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <label style={{ flex: '1 1 140px', margin: 0 }}>
+            Sign in
+            <FieldSelect
+              value={codeChoice}
+              onChange={(v) => setCodeChoice(v as 'password' | 'pin' | 'email')}
+              options={[
+                { value: 'password', label: 'Password' },
+                { value: 'pin', label: 'Code' },
+                { value: 'email', label: 'Email / ID' },
+              ]}
+            />
+          </label>
+          {codeChoice === 'pin' ? (
+            <label style={{ flex: '1 1 100px', margin: 0 }}>
+              Code
+              <input
+                inputMode="numeric"
+                maxLength={4}
+                value={myPin}
+                placeholder="4 digits"
+                onChange={(e) => setMyPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              />
+            </label>
+          ) : null}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={pinBusy || (codeChoice === 'pin' && myPin.length !== 4)}
+            onClick={() => void saveLoginCode()}
+          >
+            {pinBusy ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+        {pinNote ? <p className="muted" style={{ margin: '0.45rem 0 0' }}>{pinNote}</p> : null}
       </div>
 
       <div className="grid-cards">
@@ -1022,7 +1110,10 @@ export function PortalView() {
                     <button
                       type="button"
                       className="btn"
-                      onClick={() => void cancelRequest(r)}
+                      onClick={() => {
+                        setCancelAsk(r);
+                        setCancelReason('');
+                      }}
                     >
                       Cancel
                     </button>
@@ -1135,6 +1226,39 @@ export function PortalView() {
       </div>}
 
       <p className="muted">Only you and HR can see this page&apos;s data. Your colleagues cannot.</p>
+      {cancelAsk &&
+        createPortal(
+          <div className="dialog" role="dialog" aria-modal="true" onClick={() => setCancelAsk(null)}>
+            <div className="dialog-card stack" onClick={(e) => e.stopPropagation()}>
+              <h3>Cancel this leave?</h3>
+              <p className="muted" style={{ margin: 0 }}>
+                {cancelAsk.leaveRef || 'Leave request'} · {sum?.name || 'You'} · {cancelAsk.type}
+                <br />
+                {cancelAsk.start} to {cancelAsk.end} ({cancelAsk.days} days) · {cancelAsk.status}
+                <br />
+                Requested by {sum?.name || 'you'}
+              </p>
+              <label>
+                Reason
+                <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+              </label>
+              <div className="row">
+                <button type="button" className="btn" onClick={() => setCancelAsk(null)}>
+                  Keep leave
+                </button>
+                <button
+                  type="button"
+                  className="btn danger"
+                  disabled={!cancelReason.trim()}
+                  onClick={() => void confirmCancelRequest()}
+                >
+                  Cancel leave
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
