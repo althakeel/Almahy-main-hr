@@ -164,8 +164,8 @@ try {
   $cfg | Add-Member autoCheckOutOnExit $true -Force
   $cfg | Add-Member sessionFollowLaptop $true -Force
   $cfg | Add-Member resumeAfterBreak $true -Force
-  if (-not $cfg.PSObject.Properties['autoCheckOutAt'] -or -not $cfg.autoCheckOutAt) {
-    $cfg | Add-Member autoCheckOutAt '18:15' -Force
+  if (-not $cfg.PSObject.Properties['autoCheckOutAt']) {
+    $cfg | Add-Member autoCheckOutAt '' -Force
   }
   if (-not $cfg.projectId) { $cfg | Add-Member projectId 'almahy-hr-systems' -Force }
 

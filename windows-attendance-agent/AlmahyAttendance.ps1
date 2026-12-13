@@ -122,7 +122,7 @@ function Read-Config {
   if (-not $cfg.PSObject.Properties['mode']) { $cfg | Add-Member mode 'employee' -Force }
   if (-not $cfg.PSObject.Properties['autoCheckInOnStart']) { $cfg | Add-Member autoCheckInOnStart $true -Force }
   if (-not $cfg.PSObject.Properties['autoCheckOutOnExit']) { $cfg | Add-Member autoCheckOutOnExit $true -Force }
-  if (-not $cfg.PSObject.Properties['autoCheckOutAt']) { $cfg | Add-Member autoCheckOutAt '18:15' -Force }
+  if (-not $cfg.PSObject.Properties['autoCheckOutAt']) { $cfg | Add-Member autoCheckOutAt '' -Force }
   if (-not $cfg.PSObject.Properties['sessionFollowLaptop']) { $cfg | Add-Member sessionFollowLaptop $true -Force }
   if (-not $cfg.PSObject.Properties['resumeAfterBreak']) { $cfg | Add-Member resumeAfterBreak $true -Force }
   # Employee installs run fully behind the scenes by default

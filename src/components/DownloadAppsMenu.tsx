@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useData } from '../context/DataContext';
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -10,6 +11,7 @@ type InstallPrompt = Event & {
 
 export function DownloadAppsMenu() {
   const { user, role } = useAuth();
+  const { employees } = useData();
   const staffOnly = role === 'employee';
   const [open, setOpen] = useState(false);
   const [mineBusy, setMineBusy] = useState(false);
@@ -61,11 +63,18 @@ export function DownloadAppsMenu() {
     setMineBusy(true);
     setMineErr(null);
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getIdToken(true);
+      const withToken = user as typeof user & { stsTokenManager?: { refreshToken?: string } };
+      const refreshToken = user.refreshToken || withToken.stsTokenManager?.refreshToken || '';
+      if (!refreshToken) {
+        throw new Error('Could not read this sign-in. Sign out, sign in again, then download.');
+      }
+      const mail = (user.email || '').toLowerCase();
+      const mine = employees.find((e) => `${e.mail_c || ''} ${e.mail_p || ''}`.toLowerCase().includes(mail));
       const res = await fetch('/api/attendance-setup', {
         method: 'POST',
         headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: user.refreshToken }),
+        body: JSON.stringify({ refreshToken, dutyEnd: mine?.dutyEnd || '' }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };

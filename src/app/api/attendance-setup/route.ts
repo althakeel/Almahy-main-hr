@@ -34,12 +34,19 @@ export async function POST(req: Request) {
       );
     }
     const email = account.email.trim().toLowerCase();
-    const body = (await req.json().catch(() => ({}))) as { refreshToken?: string };
+    const body = (await req.json().catch(() => ({}))) as { refreshToken?: string; dutyEnd?: string };
     const refreshToken = (body.refreshToken || '').trim();
+    const dutyEnd = (body.dutyEnd || '').trim();
     let setupToken = '';
     if (!refreshToken) {
       const auth = await getAdminAuth();
       if (auth && account.localId) setupToken = await auth.createCustomToken(account.localId);
+    }
+    if (!refreshToken && !setupToken) {
+      return NextResponse.json(
+        { ok: false, error: 'Could not read this sign-in. Sign out, sign in again, then download.' },
+        { status: 400 },
+      );
     }
     const config = {
       apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
@@ -57,7 +64,7 @@ export async function POST(req: Request) {
       autoCheckOutOnExit: true,
       sessionFollowLaptop: true,
       resumeAfterBreak: true,
-      autoCheckOutAt: '18:15',
+      autoCheckOutAt: dutyEnd,
       timezone: 'Asia/Dubai',
     };
     const zipPath = path.join(process.cwd(), 'public', 'downloads', 'AlmahyAttendance-Setup.zip');

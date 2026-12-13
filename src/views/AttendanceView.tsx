@@ -224,11 +224,16 @@ export function AttendanceView() {
                   <th>Left</th>
                   <th>Hours</th>
                   <th>Status</th>
+                  <th>App</th>
                   <th>Recorded by</th>
                 </tr>
               </thead>
               <tbody>
-                {dayRows.map(({ e, punch, st, hrs }) => (
+                {dayRows.map(({ e, punch, st, hrs }) => {
+                  const installed = e.uid
+                    ? Object.values(months[e.uid]?.days || {}).some((d) => !!(d.pc?.in || d.pc?.out))
+                    : false;
+                  return (
                   <tr key={e.code}>
                     <td>{e.code}</td>
                     <td>
@@ -278,9 +283,15 @@ export function AttendanceView() {
                       </span>
                       {st.detail ? <div className="muted">{st.detail}</div> : null}
                     </td>
+                    <td>
+                      <span className={`pill ${installed ? 'pill-green' : 'pill-grey'}`}>
+                        {installed ? 'Installed' : 'Not installed'}
+                      </span>
+                    </td>
                     <td>{e.uid ? punch.source || '—' : 'Not linked'}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
