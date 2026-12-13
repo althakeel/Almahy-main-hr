@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -8,7 +9,11 @@ type InstallPrompt = Event & {
 };
 
 export function DownloadAppsMenu() {
+  const { user, role } = useAuth();
+  const staffOnly = role === 'employee';
   const [open, setOpen] = useState(false);
+  const [mineBusy, setMineBusy] = useState(false);
+  const [mineErr, setMineErr] = useState<string | null>(null);
   const [installEvt, setInstallEvt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
   const [installHint, setInstallHint] = useState<string | null>(null);
@@ -51,6 +56,35 @@ export function DownloadAppsMenu() {
     };
   }, [open]);
 
+  const downloadMine = async () => {
+    if (!user) return;
+    setMineBusy(true);
+    setMineErr(null);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/attendance-setup', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || 'Could not prepare your app');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'AlmahyAttendance-Setup.zip';
+      a.click();
+      URL.revokeObjectURL(url);
+      setOpen(false);
+    } catch (e) {
+      setMineErr(e instanceof Error ? e.message : 'Could not prepare your app');
+    } finally {
+      setMineBusy(false);
+    }
+  };
+
   const installWebApp = async () => {
     if (installed) return;
     if (!installEvt) {
@@ -75,9 +109,24 @@ export function DownloadAppsMenu() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        Download apps
+        {staffOnly ? 'My attendance app' : 'Download apps'}
       </button>
-      {open && (
+      {open && staffOnly && (
+        <div className="dl-menu-pop" role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="dl-menu-item"
+            disabled={mineBusy}
+            onClick={() => void downloadMine()}
+          >
+            <strong>{mineBusy ? 'Preparing your app…' : 'Download my app'}</strong>
+            <span>This copy is already set up with your login. Unzip, then run Install-Admin.bat.</span>
+          </button>
+          {mineErr ? <p className="dl-menu-hint">{mineErr}</p> : null}
+        </div>
+      )}
+      {open && !staffOnly && (
         <div className="dl-menu-pop" role="menu">
           <div className="dl-menu-head">Web app</div>
           {installed ? (
