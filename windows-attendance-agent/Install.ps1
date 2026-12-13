@@ -168,33 +168,49 @@ try {
 
   ($cfg | ConvertTo-Json -Depth 6) | Set-Content -Path $cfgDest -Encoding UTF8
 
-  # Always register and launch the EXE (full laptop control)
-  $cmd = "`"$exe`""
-  $launchExe = $exe
+  # Hidden launch — no window. A second start exits immediately if one is already running.
+  $cmd = "wscript.exe //B //Nologo `"$vbs`""
 
   New-Item -Path $RunKey -Force | Out-Null
   Set-ItemProperty -Path $RunKey -Name $RunName -Value $cmd
+  # Also this user's startup, so it runs in their session even if install was elevated
+  New-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Force | Out-Null
+  Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $RunName -Value $cmd
 
   if ($ScheduledTask -and $IsAdmin) {
     $taskName = 'AlmahyAttendance'
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-    $action = New-ScheduledTaskAction -Execute $launchExe -WorkingDirectory $Dest
-    $trigger = New-ScheduledTaskTrigger -AtLogOn
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
-    $principal = New-ScheduledTaskPrincipal -GroupId 'Users' -RunLevel Limited
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-    Write-Host "Scheduled task '$taskName' registered (EXE at every logon)."
+    $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$vbs`"" -WorkingDirectory $Dest
+    $atLogon = New-ScheduledTaskTrigger -AtLogOn
+    $watch = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration ([TimeSpan]::MaxValue)
+    $settings = New-ScheduledTaskSettingsSet `
+      -AllowStartIfOnBatteries `
+      -DontStopIfGoingOnBatteries `
+      -StartWhenAvailable `
+      -MultipleInstances IgnoreNew `
+      -RestartCount 99 `
+      -RestartInterval (New-TimeSpan -Minutes 1) `
+      -ExecutionTimeLimit ([TimeSpan]::Zero) `
+      -Hidden
+    $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($atLogon, $watch) -Principal $principal -Settings $settings -Force | Out-Null
+    Write-Host "Scheduled task '$taskName' registered (hidden at logon, and every 15 min if it stopped)."
   }
 
-  Write-Host "Startup set: $RunKey\$RunName → $exe"
+  Write-Host "Startup set: $RunKey\$RunName → hidden $vbs"
 
-  # Stop any old instance, then start EXE hidden
+  # Stop any old instance, then start hidden (no console window)
   Get-Process -Name 'AlmahyAttendance' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 400
 
   if (-not $NoStart) {
-    Start-Process -FilePath $exe -WorkingDirectory $Dest -WindowStyle Hidden
-    Write-Host 'EXE started — controlling this laptop in the background.'
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "//B //Nologo `"$vbs`"" -WorkingDirectory $Dest -WindowStyle Hidden
+    Start-Sleep -Seconds 2
+    $running = Get-Process -Name 'AlmahyAttendance' -ErrorAction SilentlyContinue
+    if (-not $running) {
+      throw 'The app did not stay running in the background. Check %LOCALAPPDATA%\AlmahyAttendance\agent.log'
+    }
+    Write-Host 'EXE is running hidden in the background.'
   }
 
   $scope = if ($AllUsers) { 'All users on this PC (Program Files)' } else { 'This Windows user' }

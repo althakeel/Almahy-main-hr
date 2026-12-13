@@ -266,9 +266,9 @@ export function AccessView() {
       <div className="panel stack">
         <h3>PC attendance app (light)</h3>
         <p className="muted" style={{ margin: 0 }}>
-          Install once on the staff laptop. Enter email + password once — until uninstall it controls that PC:
-          open / unlock = sign in, lock / sleep / close = sign out. Same day return after sign-out counts as back
-          from break (keeps first in-time). Punches show as Computer on Attendance.
+          Install once on the staff laptop. The EXE stays hidden in the background and starts again at every
+          Windows login. Enter email + password once — open / unlock = sign in, lock / sleep / close = sign out.
+          Same day return after sign-out counts as back from break. Punches show as Computer on Attendance.
         </p>
         <div className="row">
           <a className="btn primary" href="/downloads/AlmahyAttendance-Setup.zip" download>

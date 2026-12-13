@@ -403,8 +403,8 @@ export function PortalView() {
       <div className="panel stack">
         <h3 style={{ margin: 0 }}>PC attendance app</h3>
         <p className="muted" style={{ margin: 0 }}>
-          Install once on your Windows laptop. Enter your desk email and password once — then open / unlock signs
-          you in, and lock / sleep / close signs you out.
+          Install once on your Windows laptop. It stays hidden in the background (no window). Enter your desk
+          email and password once — then open / unlock signs you in, and lock / sleep / close signs you out.
         </p>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <a className="btn primary" href="/downloads/AlmahyAttendance-Setup.zip" download>

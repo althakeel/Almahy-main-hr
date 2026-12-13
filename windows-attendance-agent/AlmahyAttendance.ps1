@@ -477,20 +477,28 @@ if ($IsEmployee) { $script:Silent = $true }
 Write-Log "Agent start · mode=$($Cfg.mode) · email=$($Cfg.email) · host=$env:COMPUTERNAME"
 
 $Session = Load-Session
-try {
-  $Session = Refresh-Session $Cfg $Session
-  $script:Session = $Session
-} catch {
-  Write-Log "Sign-in failed: $_"
-  if (-not $IsEmployee) {
-    [Windows.Forms.MessageBox]::Show(
-      "Sign-in failed for $($Cfg.email). Check config.json.`n`n$_",
-      'Almahy Attendance',
-      'OK',
-      'Error'
-    ) | Out-Null
+$signedIn = $false
+while (-not $signedIn) {
+  try {
+    $Session = Refresh-Session $Cfg $Session
+    $script:Session = $Session
+    $signedIn = $true
+    Write-Log "Signed in as $($Cfg.email)"
+  } catch {
+    Write-Log "Sign-in failed: $_"
+    if (-not $IsEmployee) {
+      [Windows.Forms.MessageBox]::Show(
+        "Sign-in failed for $($Cfg.email). Check config.json.`n`n$_",
+        'Almahy Attendance',
+        'OK',
+        'Error'
+      ) | Out-Null
+      exit 1
+    }
+    # Stay in the background and try again — do not quit if the network is down
+    Start-Sleep -Seconds 25
+    $Session = Load-Session
   }
-  exit 1
 }
 
 # Tiny gold icon (barely noticeable in tray)
