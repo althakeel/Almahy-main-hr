@@ -208,12 +208,16 @@ try {
 
   if (-not $NoStart) {
     Start-Process -FilePath 'wscript.exe' -ArgumentList "//B //Nologo `"$vbs`"" -WorkingDirectory $Dest -WindowStyle Hidden
-    Start-Sleep -Seconds 2
-    $running = Get-Process -Name 'AlmahyAttendance' -ErrorAction SilentlyContinue
-    if (-not $running) {
-      throw 'The app did not stay running in the background. Check %LOCALAPPDATA%\AlmahyAttendance\agent.log'
+    Start-Sleep -Seconds 3
+    $running = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.Name -eq 'AlmahyAttendance.exe' -or ($_.CommandLine -and $_.CommandLine -like '*AlmahyAttendance.ps1*')
     }
-    Write-Host 'EXE is running hidden in the background.'
+    if (-not $running) {
+      $log = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\agent.log'
+      $tail = if (Test-Path $log) { (Get-Content $log -Tail 8) -join "`n" } else { 'No log yet.' }
+      throw "The app did not stay running in the background.`n$tail"
+    }
+    Write-Host 'Attendance is running hidden in the background.'
   }
 
   $scope = if ($AllUsers) { 'All users on this PC (Program Files)' } else { 'This Windows user' }
