@@ -20,6 +20,7 @@ import {
 } from '../lib/firestore';
 import { todayISO, nowISO } from '../lib/dates';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
+import { uploadTerminationPdf } from '../lib/photoUpload';
 
 const blankResignation = (empCode = '', empName = ''): Separation => ({
   ref: makeSeparationRef('Resignation'),
@@ -95,6 +96,7 @@ export function SeparationsView() {
   const [createMsg, setCreateMsg] = useState<string | null>(null);
   const [createErr, setCreateErr] = useState<string | null>(null);
   const [mailLinks, setMailLinks] = useState<{ gmail?: string; mailto?: string } | null>(null);
+  const [createPdf, setCreatePdf] = useState<File | null>(null);
   const [sheetEmail, setSheetEmail] = useState('');
   const [sheetSendEmail, setSheetSendEmail] = useState(true);
 
@@ -130,8 +132,15 @@ export function SeparationsView() {
       setCreateErr('Employee and last working day are required');
       return;
     }
-    if (!createForm.reason?.trim()) {
-      setCreateErr('Termination reason is required');
+    const reasonParts = [createForm.reason, ...(createForm.extraReasons || [])]
+      .map((s) => (s || '').trim())
+      .filter(Boolean);
+    if (!reasonParts.length) {
+      setCreateErr('Add at least one termination reason');
+      return;
+    }
+    if (createPdf && createPdf.size > 8 * 1024 * 1024) {
+      setCreateErr('PDF must be under 8 MB');
       return;
     }
     const empRow = employees.find((e) => e.code === createForm.emp);
@@ -159,8 +168,22 @@ export function SeparationsView() {
         at: todayISO(),
         by: user.uid,
       };
+      let docURL: string | undefined;
+      let docName: string | undefined;
+      if (createPdf) {
+        docURL = await uploadTerminationPdf({
+          uid: user.uid,
+          ref: createForm.ref,
+          file: createPdf,
+        });
+        docName = createPdf.name;
+      }
       const sep: Separation = {
         ...createForm,
+        reason: reasonParts[0],
+        extraReasons: reasonParts.slice(1),
+        docURL,
+        docName,
         empName: empRow.name,
         status: 'Approved',
         mgrApproval: stamp,
@@ -185,7 +208,7 @@ export function SeparationsView() {
           company: empRow.work || empRow.spons,
           title: empRow.title,
           lastDay: sep.lastDay,
-          reason: sep.reason,
+          reason: [sep.reason, ...(sep.extraReasons || [])].filter(Boolean).join('\n'),
           ref: sep.ref,
           sentBy: name,
         });
@@ -198,6 +221,7 @@ export function SeparationsView() {
       }
 
       setCreateForm(blankTermination());
+      setCreatePdf(null);
       setCreateEmail('');
       setSendEmailOnCreate(true);
       setCreateMsg(msg);
@@ -606,6 +630,62 @@ export function SeparationsView() {
               onChange={(e) => setCreateForm({ ...createForm, reason: e.target.value })}
             />
           </label>
+          {(createForm.extraReasons || []).map((reason, i) => (
+            <label key={i}>
+              Reason {i + 2}
+              <textarea
+                value={reason}
+                disabled={createBusy}
+                rows={2}
+                onChange={(e) => {
+                  const extraReasons = [...(createForm.extraReasons || [])];
+                  extraReasons[i] = e.target.value;
+                  setCreateForm({ ...createForm, extraReasons });
+                }}
+              />
+              <button
+                type="button"
+                className="btn"
+                disabled={createBusy}
+                onClick={() => {
+                  const extraReasons = (createForm.extraReasons || []).filter((_, n) => n !== i);
+                  setCreateForm({ ...createForm, extraReasons });
+                }}
+              >
+                Remove reason
+              </button>
+            </label>
+          ))}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={createBusy}
+              onClick={() =>
+                setCreateForm({
+                  ...createForm,
+                  extraReasons: [...(createForm.extraReasons || []), ''],
+                })
+              }
+            >
+              Add another reason
+            </button>
+            <label className="btn" style={{ cursor: 'pointer' }}>
+              {createPdf ? createPdf.name : 'Upload PDF'}
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                hidden
+                disabled={createBusy}
+                onChange={(e) => setCreatePdf(e.target.files?.[0] || null)}
+              />
+            </label>
+            {createPdf ? (
+              <button type="button" className="btn" disabled={createBusy} onClick={() => setCreatePdf(null)}>
+                Remove PDF
+              </button>
+            ) : null}
+          </div>
           <label className="remember-row">
             <input
               type="checkbox"

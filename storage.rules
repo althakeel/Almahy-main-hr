@@ -19,6 +19,18 @@ service firebase.storage {
       allow delete: if isSelf(uid);
     }
 
+    function isPdf() {
+      return request.resource != null
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+    }
+
+    match /termination-docs/{uid}/{fileName} {
+      allow read: if signedIn();
+      allow write: if isSelf(uid) && isPdf();
+      allow delete: if isSelf(uid);
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

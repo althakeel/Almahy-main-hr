@@ -295,6 +295,9 @@ export interface Separation {
   lastDay: string;
   noticeDays?: number;
   reason?: string;
+  extraReasons?: string[];
+  docURL?: string;
+  docName?: string;
   handover?: string;
   contact?: string;
   cover?: string;

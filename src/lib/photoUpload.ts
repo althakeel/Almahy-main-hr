@@ -57,3 +57,24 @@ export async function uploadStaffPhoto(input: {
 
   return photoURL;
 }
+
+const PDF_MAX = 8 * 1024 * 1024;
+
+export async function uploadTerminationPdf(input: {
+  uid: string;
+  ref: string;
+  file: File;
+}): Promise<string> {
+  const { uid, ref, file } = input;
+  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isPdf) throw new Error('Upload a PDF file.');
+  if (file.size > PDF_MAX) throw new Error('PDF must be under 8 MB.');
+  const safeRef = ref.replace(/[^\w.-]+/g, '_');
+  const path = `termination-docs/${uid}/${safeRef}.pdf`;
+  const storageRef = ref(storage, path);
+  await uploadBytes(storageRef, file, {
+    contentType: 'application/pdf',
+    cacheControl: 'private,max-age=3600',
+  });
+  return getDownloadURL(storageRef);
+}
