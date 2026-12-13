@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { SideSheet } from '../components/SideSheet';
-import { correctAttendance, getAttMonth } from '../lib/firestore';
+import { correctAttendance, getAttMonth, resetAttendanceDay } from '../lib/firestore';
 import { dayStatus, effectivePunch, hoursWorked } from '../lib/attendance';
 import { todayISO } from '../lib/dates';
 import { downloadText } from '../lib/csv';
@@ -358,6 +358,23 @@ export function AttendanceView() {
               Reason
               <textarea value={fixNote} onChange={(e) => setFixNote(e.target.value)} />
             </label>
+            <button
+              type="button"
+              className="btn danger"
+              disabled={!user}
+              onClick={() => {
+                if (!user) return;
+                void resetAttendanceDay(edit.uid, ym, dd, user.uid).then(() => {
+                  setFixIn('');
+                  setFixOut('');
+                  setFixNote('');
+                  setEdit(null);
+                  void load();
+                });
+              }}
+            >
+              Reset this day
+            </button>
             <button
               type="button"
               className="btn primary"

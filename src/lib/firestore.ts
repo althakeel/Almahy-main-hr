@@ -8,6 +8,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   orderBy,
   limit,
   where,
@@ -697,6 +698,21 @@ export async function correctAttendance(
       { field: 'out', from: day.fix?.out || day.man?.out, to: fix.out },
       { field: 'note', from: day.fix?.note, to: fix.note },
     ],
+  });
+}
+
+/** Remove one day's punches so the person shows as not in yet. */
+export async function resetAttendanceDay(uid: string, ym: string, dd: string, by: string): Promise<void> {
+  const ref = doc(db, 'portal', uid, 'att', ym);
+  const cur = await getDoc(ref);
+  if (!cur.exists()) return;
+  await updateDoc(ref, { [`days.${dd}`]: deleteField() });
+  await writeAudit({
+    by,
+    action: 'attendance correction',
+    path: `portal/${uid}/att/${ym}`,
+    name: dd,
+    changes: [{ field: 'day', from: dd, to: 'reset' }],
   });
 }
 
