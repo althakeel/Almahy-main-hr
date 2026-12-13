@@ -202,8 +202,12 @@ try {
 
   Write-Host "Startup set: $RunKey\$RunName → hidden $vbs"
 
-  # Stop any old instance, then start hidden (no console window)
-  Get-Process -Name 'AlmahyAttendance' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  # Stop any old instance (the exe, or an older script still holding the lock)
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -eq 'AlmahyAttendance.exe' -or ($_.CommandLine -and $_.CommandLine -like '*AlmahyAttendance.ps1*')
+  } | ForEach-Object {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+  }
   Start-Sleep -Milliseconds 400
 
   if (-not $NoStart) {

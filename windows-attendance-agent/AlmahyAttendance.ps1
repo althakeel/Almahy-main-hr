@@ -49,6 +49,28 @@ function Write-Log([string]$Msg) {
   } catch { }
 }
 
+# Firestore JSON often omits a field. StrictMode throws if that property is read directly.
+function Get-Prop($Obj, [string]$Name) {
+  if ($null -eq $Obj -or [string]::IsNullOrEmpty($Name)) { return $null }
+  if ($Obj -is [System.Collections.IDictionary]) {
+    if ($Obj.Contains($Name)) { return $Obj[$Name] }
+    return $null
+  }
+  $prop = $Obj.PSObject.Properties[$Name]
+  if ($null -eq $prop) { return $null }
+  return $prop.Value
+}
+
+function Get-MapFields($Node) {
+  return Get-Prop (Get-Prop $Node 'mapValue') 'fields'
+}
+
+function Get-StringField($Node, [string]$Name) {
+  $value = Get-Prop (Get-Prop $Node $Name) 'stringValue'
+  if ($null -eq $value -or $value -eq '') { return $null }
+  return [string]$value
+}
+
 # Only one background instance
 $script:SingleInstance = $null
 try {
@@ -115,7 +137,9 @@ function Read-Config {
     throw 'Set apiKey in config.json'
   }
   $hasSetup = ($cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken) -or ($cfg.PSObject.Properties['refreshToken'] -and $cfg.refreshToken)
-  if (-not $hasSetup -and (-not $cfg.email -or -not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password')) {
+  $hasSession = Test-Path $TokenPath
+  $placeholderPass = (-not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password')
+  if (-not $hasSetup -and -not $hasSession -and (-not $cfg.email -or $placeholderPass)) {
     throw 'Set email and password in config.json'
   }
   if (-not $cfg.projectId) { $cfg | Add-Member projectId 'almahy-hr-systems' -Force }
@@ -251,36 +275,29 @@ function Get-AttDoc($Cfg, $Session, $Ym) {
 }
 
 function Get-DayPunch($Doc, $Dd) {
-  $in = $null; $out = $null; $src = '—'
-  if (-not $Doc -or -not $Doc.fields -or -not $Doc.fields.days) {
-    return @{ In = $null; Out = $null; Source = $src }
+  $days = Get-MapFields (Get-Prop (Get-Prop $Doc 'fields') 'days')
+  $day = Get-MapFields (Get-Prop $days $Dd)
+  if (-not $day) { return @{ In = $null; Out = $null; Source = '—' } }
+  foreach ($pair in @(
+    @{ Key = 'fix'; Source = 'HR' },
+    @{ Key = 'pc'; Source = 'Computer' },
+    @{ Key = 'man'; Source = 'Manual' }
+  )) {
+    $block = Get-MapFields (Get-Prop $day $pair.Key)
+    if (-not $block) { continue }
+    $bin = Get-StringField $block 'in'
+    $bout = Get-StringField $block 'out'
+    if ($bin -or $bout) {
+      return @{ In = $bin; Out = $bout; Source = $pair.Source }
+    }
   }
-  $days = $Doc.fields.days.mapValue.fields
-  if (-not $days -or -not $days.$Dd) { return @{ In = $null; Out = $null; Source = $src } }
-  $day = $days.$Dd.mapValue.fields
-  if ($day.fix -and ($day.fix.mapValue.fields.in -or $day.fix.mapValue.fields.out)) {
-    $in = $day.fix.mapValue.fields.in.stringValue
-    $out = $day.fix.mapValue.fields.out.stringValue
-    $src = 'HR'
-  } elseif ($day.pc -and ($day.pc.mapValue.fields.in -or $day.pc.mapValue.fields.out)) {
-    $in = $day.pc.mapValue.fields.in.stringValue
-    $out = $day.pc.mapValue.fields.out.stringValue
-    $src = 'Computer'
-  } elseif ($day.man -and ($day.man.mapValue.fields.in -or $day.man.mapValue.fields.out)) {
-    $in = $day.man.mapValue.fields.in.stringValue
-    $out = $day.man.mapValue.fields.out.stringValue
-    $src = 'Manual'
-  }
-  return @{ In = $in; Out = $out; Source = $src }
+  return @{ In = $null; Out = $null; Source = '—' }
 }
 
 function Get-PcRawFields($Doc, [string]$Dd) {
-  if (-not $Doc -or -not $Doc.fields -or -not $Doc.fields.days) { return $null }
-  $days = $Doc.fields.days.mapValue.fields
-  if (-not $days -or -not $days.$Dd) { return $null }
-  $day = $days.$Dd.mapValue.fields
-  if (-not $day -or -not $day.pc) { return $null }
-  return $day.pc.mapValue.fields
+  $days = Get-MapFields (Get-Prop (Get-Prop $Doc 'fields') 'days')
+  $day = Get-MapFields (Get-Prop $days $Dd)
+  return Get-MapFields (Get-Prop $day 'pc')
 }
 
 function Set-PcPunch($Cfg, $Session, $Kind) {
@@ -288,8 +305,9 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
   $doc = Get-AttDoc $Cfg $Session $t.Ym
   $punch = Get-DayPunch $doc $t.Dd
   $raw = Get-PcRawFields $doc $t.Dd
-  $prevIn = if ($raw -and $raw.in) { $raw.in.stringValue } elseif ($punch.In) { $punch.In } else { $null }
-  $prevInAt = if ($raw -and $raw.inAt) { $raw.inAt.stringValue } else { $null }
+  $prevIn = Get-StringField $raw 'in'
+  if (-not $prevIn) { $prevIn = $punch.In }
+  $prevInAt = Get-StringField $raw 'inAt'
 
   if ($Kind -eq 'in') {
     if ($prevIn -and $punch.Out -and [bool]$Cfg.resumeAfterBreak) {
@@ -330,10 +348,11 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
     $pcFields.breakReturnAt = @{ stringValue = $t.Iso }
     $st = Read-State
     $breaks = @()
-    if ($st.breaks -and $st.breaks."$($t.Date)") { $breaks = @($st.breaks."$($t.Date)") }
+    $existingBreaks = Get-Prop (Get-Prop $st 'breaks') $t.Date
+    if ($existingBreaks) { $breaks = @($existingBreaks) }
     $breaks += "out $($punch.Out) → back $($t.Hm)"
-    if (-not $st.breaks) { $st | Add-Member breaks (@{}) -Force }
-    $st.breaks | Add-Member -NotePropertyName $t.Date -NotePropertyValue $breaks -Force
+    if (-not (Get-Prop $st 'breaks')) { $st | Add-Member breaks (@{}) -Force }
+    (Get-Prop $st 'breaks') | Add-Member -NotePropertyName $t.Date -NotePropertyValue $breaks -Force
     Write-State $st
   }
 
@@ -390,13 +409,17 @@ function Get-PortalSum($Cfg, $Session) {
   $url = "https://firestore.googleapis.com/v1/$path"
   try {
     $doc = Invoke-RestMethod -Method Get -Uri $url -Headers @{ Authorization = "Bearer $($Session.idToken)" }
-    $f = $doc.fields
+    $f = Get-Prop $doc 'fields'
     if (-not $f) { return $null }
-    return @{
-      Name  = if ($f.name) { $f.name.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.name) { $f.sum.mapValue.fields.name.stringValue } else { $null }
-      Code  = if ($f.code) { $f.code.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.code) { $f.sum.mapValue.fields.code.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.emp) { $f.sum.mapValue.fields.emp.stringValue } else { $null }
-      Title = if ($f.title) { $f.title.stringValue } elseif ($f.sum -and $f.sum.mapValue.fields.title) { $f.sum.mapValue.fields.title.stringValue } else { $null }
-    }
+    $sum = Get-MapFields (Get-Prop $f 'sum')
+    $name = Get-StringField $f 'name'
+    if (-not $name) { $name = Get-StringField $sum 'name' }
+    $code = Get-StringField $f 'code'
+    if (-not $code) { $code = Get-StringField $sum 'code' }
+    if (-not $code) { $code = Get-StringField $sum 'emp' }
+    $title = Get-StringField $f 'title'
+    if (-not $title) { $title = Get-StringField $sum 'title' }
+    return @{ Name = $name; Code = $code; Title = $title }
   } catch {
     return $null
   }
@@ -407,7 +430,8 @@ function Get-UserRole($Cfg, $Session) {
   $url = "https://firestore.googleapis.com/v1/$path"
   try {
     $doc = Invoke-RestMethod -Method Get -Uri $url -Headers @{ Authorization = "Bearer $($Session.idToken)" }
-    if ($doc.fields.role) { return $doc.fields.role.stringValue }
+    $role = Get-StringField (Get-Prop $doc 'fields') 'role'
+    if ($role) { return $role }
   } catch { }
   return 'none'
 }
@@ -773,7 +797,7 @@ $timer.Add_Tick({
     if ([bool]$script:Cfg.autoCheckOutOnExit -and $script:Cfg.autoCheckOutAt) {
       $st = Read-State
       $today = (Get-TodayParts).Date
-      $already = ($st.lastAutoOut -eq $today)
+      $already = ((Get-Prop $st 'lastAutoOut') -eq $today)
       if (-not $already -and (Test-PastCheckOutTime $script:Cfg.autoCheckOutAt)) {
         $r = Invoke-AutoCheckOut
         if ($r -and $r.Ok) {
