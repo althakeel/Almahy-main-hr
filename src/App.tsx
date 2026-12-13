@@ -20,6 +20,7 @@ import { NotifBell, type LeaveNotifFocus } from './components/NotifBell';
 import { GateBg } from './components/GateBg';
 import { BrandLogo } from './components/BrandLogo';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DownloadAppsMenu } from './components/DownloadAppsMenu';
 import { buildAlerts } from './lib/visa';
 import { todayISO } from './lib/dates';
 import { claimInviteForEmail } from './lib/firestore';
@@ -442,6 +443,7 @@ function AppBody({
               }}
             />
           ) : null}
+          {isHr ? <DownloadAppsMenu /> : null}
           <button type="button" className="btn ghost" onClick={() => setConfirmLogout(true)}>
             Sign out
           </button>
@@ -555,10 +557,7 @@ function NoAccessScreen({
     setBusy(true);
     setMsg('Checking for an invitation…');
     try {
-      const claimed = await Promise.race([
-        claimInviteForEmail(email, uid),
-        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 3500)),
-      ]);
+      const claimed = await claimInviteForEmail(email, uid);
       if (claimed && claimed.role !== 'none') {
         setMsg(`Access granted as ${claimed.role}. Opening desk…`);
         onClaimed();

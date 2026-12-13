@@ -17,9 +17,11 @@ $out = Join-Path $here 'AlmahyAttendance.exe'
 if (Test-Path $out) { Remove-Item $out -Force }
 
 Write-Host 'Compiling EXE…'
+$icon = Join-Path (Split-Path -Parent $here) 'windows-desk-app\almahy.ico'
 Invoke-ps2exe `
   -inputFile (Join-Path $here 'AlmahyAttendance.ps1') `
   -outputFile $out `
+  -iconFile $icon `
   -noConsole `
   -title 'Almahy Attendance' `
   -description 'Almahy Staff PC attendance — Firebase connected' `

@@ -82,7 +82,7 @@ export async function ensureUserSkeleton(
     await updateDoc(ref, patch as any);
     let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
     if (!asOwner && (role === 'none' || !role)) {
-      const claimed = await raceMs(claimInviteForEmail(email, uid), 1500);
+      const claimed = await raceMs(claimInviteForEmail(email, uid), 8000);
       if (claimed) return claimed;
     }
     return {
@@ -481,22 +481,23 @@ export async function applyInviteAccess(invite: StaffInvite, by: string): Promis
   if (!email) throw new Error('Invite has no email');
   const role: UserProfile['role'] = invite.role === 'hr' ? 'hr' : 'employee';
 
-  let uid = invite.acceptedUid || '';
-  if (!uid) {
-    const usersSnap = await getDocs(query(collection(db, 'users'), where('email', '==', email)));
-    if (usersSnap.empty) {
-      throw new Error(
-        'That person has not signed in yet. Ask them to open the desk once, then click Apply role again.',
-      );
-    }
-    uid = usersSnap.docs[0].id;
+  const usersSnap = await getDocs(query(collection(db, 'users'), where('email', '==', email)));
+  const uids = new Set(usersSnap.docs.map((d) => d.id));
+  if (invite.acceptedUid) uids.add(invite.acceptedUid);
+  if (!uids.size) {
+    throw new Error(
+      'That person has not signed in yet. Ask them to open the desk once, then click Apply role again.',
+    );
   }
 
-  await updateDoc(doc(db, 'users', uid), {
-    role,
-    email,
-    updatedAt: nowISO(),
-  });
+  for (const uid of uids) {
+    await updateDoc(doc(db, 'users', uid), {
+      role,
+      email,
+      updatedAt: nowISO(),
+    });
+  }
+  const uid = usersSnap.docs[0]?.id || invite.acceptedUid || '';
   if (invite.empCode) {
     try {
       await linkEmployeeLogin(invite.empCode, uid, by, invite.empName || invite.empCode);

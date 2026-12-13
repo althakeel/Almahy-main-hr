@@ -13,6 +13,7 @@ import {
   revokeInvite,
 } from '../lib/firestore';
 import type { InviteRole, StaffInvite } from '../types';
+import { FieldSelect } from './FieldSelect';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -243,25 +244,30 @@ export function InviteStaffPanel() {
         </label>
         <label>
           Access role
-          <select
+          <FieldSelect
             value={role}
             disabled={busy || !isOwner}
-            onChange={(e) => setRole(e.target.value as InviteRole)}
-          >
-            <option value="employee">Employee — own portal only</option>
-            {isOwner && <option value="hr">HR (Editor) — register, no Settings/quotas/delete</option>}
-          </select>
+            onChange={(v) => setRole(v as InviteRole)}
+            options={[
+              { value: 'employee', label: 'Employee — own portal only' },
+              ...(isOwner
+                ? [{ value: 'hr', label: 'HR (Editor) — register, no Settings/quotas/delete' }]
+                : []),
+            ]}
+          />
         </label>
         <label>
           Link employee (optional)
-          <select value={empCode} disabled={busy} onChange={(e) => setEmpCode(e.target.value)}>
-            <option value="">— Link later —</option>
-            {unlinkable.map((e) => (
-              <option key={e.code} value={e.code}>
-                {e.code} · {e.name}
-              </option>
-            ))}
-          </select>
+          <FieldSelect
+            value={empCode}
+            disabled={busy}
+            placeholder="— Link later —"
+            onChange={setEmpCode}
+            options={[
+              { value: '', label: '— Link later —' },
+              ...unlinkable.map((e) => ({ value: e.code, label: `${e.code} · ${e.name}` })),
+            ]}
+          />
         </label>
         <label>
           Password (optional)

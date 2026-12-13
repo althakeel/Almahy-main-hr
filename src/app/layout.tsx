@@ -4,9 +4,13 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Staff & Visa Desk · Al Mahy Legal Service',
   description: 'HR staff register, visas, leave and attendance',
+  manifest: '/manifest.webmanifest',
   icons: {
-    icon: '/almahy-logo.png',
-    apple: '/almahy-logo.png',
+    icon: [
+      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: '/icon-192.png',
   },
 };
 

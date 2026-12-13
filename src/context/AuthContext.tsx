@@ -203,7 +203,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInGoogle = async () => {
     setError(null);
     setConnection('waiting');
+    const deskApp =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      new URLSearchParams(window.location.search).has('desk');
     try {
+      // The Windows desk app is the same browser already signed in to Google.
+      // A popup would open a second window and lose that session, so sign in here.
+      if (deskApp) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
       await signInWithPopup(auth, googleProvider);
     } catch (e) {
       const code =

@@ -65,11 +65,11 @@ export async function uploadTerminationPdf(input: {
   ref: string;
   file: File;
 }): Promise<string> {
-  const { uid, ref, file } = input;
+  const { uid, file } = input;
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   if (!isPdf) throw new Error('Upload a PDF file.');
   if (file.size > PDF_MAX) throw new Error('PDF must be under 8 MB.');
-  const safeRef = ref.replace(/[^\w.-]+/g, '_');
+  const safeRef = (input.ref || `term-${Date.now()}`).replace(/[^\w.-]+/g, '_');
   const path = `termination-docs/${uid}/${safeRef}.pdf`;
   const storageRef = ref(storage, path);
   await uploadBytes(storageRef, file, {
