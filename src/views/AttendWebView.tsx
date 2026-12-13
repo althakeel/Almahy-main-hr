@@ -15,6 +15,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 import { FieldSelect } from '../components/FieldSelect';
+import { PinCode } from '../components/PinCode';
 
 export function AttendWebView() {
   const {
@@ -202,7 +203,7 @@ export function AttendWebView() {
               ID
             </button>
           </div>
-          <div key={`${signAs}-${staffKind}`} className="auth-swap stack">
+          <div key={signAs} className={`auth-swap auth-swap--${signAs} stack`}>
             {signAs === 'id' ? (
               <label className="stack" style={{ gap: 6 }}>
                 <span className="muted">Use</span>
@@ -225,20 +226,25 @@ export function AttendWebView() {
                 onChange={(e) => (signAs === 'id' ? setStaffCode(e.target.value) : setEmail(e.target.value))}
               />
             </label>
-            <label className="stack" style={{ gap: 6 }}>
-              <span className="muted">{staffKind === 'pin' ? '4-digit code' : 'Password'}</span>
-              <input
-                type={staffKind === 'pin' ? 'text' : 'password'}
-                inputMode={staffKind === 'pin' ? 'numeric' : undefined}
-                maxLength={staffKind === 'pin' ? 4 : undefined}
-                value={staffKind === 'pin' ? staffSecret : password}
-                placeholder={staffKind === 'pin' ? '4 digits' : 'Password'}
-                onChange={(e) => (staffKind === 'pin' ? setStaffSecret(e.target.value) : setPassword(e.target.value))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void submitAttend();
-                }}
-              />
-            </label>
+            {staffKind === 'pin' ? (
+              <label className="pin-enter stack" style={{ gap: 6 }}>
+                <span className="muted">4-digit code</span>
+                <PinCode value={staffSecret} disabled={busy} onChange={setStaffSecret} />
+              </label>
+            ) : (
+              <label className="pin-enter stack" style={{ gap: 6 }}>
+                <span className="muted">Password</span>
+                <input
+                  type="password"
+                  value={password}
+                  placeholder="Password"
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void submitAttend();
+                  }}
+                />
+              </label>
+            )}
           </div>
           {authErr ? <p className="err">{authErr}</p> : null}
           <button type="button" className="btn primary" disabled={busy} onClick={() => void submitAttend()}>

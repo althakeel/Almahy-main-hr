@@ -19,6 +19,7 @@ import { PortalView } from './views/PortalView';
 import { NotifBell, type LeaveNotifFocus } from './components/NotifBell';
 import { GateBg } from './components/GateBg';
 import { FieldSelect } from './components/FieldSelect';
+import { PinCode } from './components/PinCode';
 import { BrandLogo } from './components/BrandLogo';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DownloadAppsMenu } from './components/DownloadAppsMenu';
@@ -255,7 +256,7 @@ function Shell() {
                       ID
                     </button>
                   </div>
-                  <div key={`${signAs}-${staffKind}`} className="auth-swap stack">
+                  <div key={signAs} className={`auth-swap auth-swap--${signAs} stack`}>
                     {signAs === 'id' ? (
                       <label>
                         Use
@@ -282,23 +283,30 @@ function Shell() {
                         disabled={emailBusy}
                       />
                     </label>
-                    <label>
-                      {staffKind === 'pin' ? '4-digit code' : 'Password'}
-                      <input
-                        type={staffKind === 'pin' ? 'text' : 'password'}
-                        inputMode={staffKind === 'pin' ? 'numeric' : undefined}
-                        maxLength={staffKind === 'pin' ? 4 : undefined}
-                        value={staffKind === 'pin' ? staffSecret : passwordAuth}
-                        onChange={(e) =>
-                          staffKind === 'pin' ? setStaffSecret(e.target.value) : setPasswordAuth(e.target.value)
-                        }
-                        placeholder={staffKind === 'pin' ? '4 digits' : 'Password'}
-                        autoComplete={staffKind === 'pin' ? 'one-time-code' : 'current-password'}
-                        required
-                        minLength={staffKind === 'pin' ? 4 : 6}
-                        disabled={emailBusy}
-                      />
-                    </label>
+                    {staffKind === 'pin' ? (
+                      <label className="pin-enter">
+                        4-digit code
+                        <PinCode
+                          value={staffSecret}
+                          disabled={emailBusy}
+                          onChange={(next) => setStaffSecret(next)}
+                        />
+                      </label>
+                    ) : (
+                      <label className="pin-enter" key="password">
+                        Password
+                        <input
+                          type="password"
+                          value={passwordAuth}
+                          onChange={(e) => setPasswordAuth(e.target.value)}
+                          placeholder="Password"
+                          autoComplete="current-password"
+                          required
+                          minLength={6}
+                          disabled={emailBusy}
+                        />
+                      </label>
+                    )}
                   </div>
                   {signAs === 'email' ? (
                     <label className="remember-row auth-stagger">
