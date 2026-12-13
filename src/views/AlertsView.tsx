@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -9,7 +9,8 @@ import type { LeaveApproval, Separation } from '../types';
 import { TRACKED_STATUSES } from '../types';
 import { daysLeft, todayISO, nowISO } from '../lib/dates';
 import { applyExitToEmployee, makeSeparationRef } from '../lib/separation';
-import { saveEmployee, saveSeparation } from '../lib/firestore';
+import { getAttMonth, saveEmployee, saveSeparation } from '../lib/firestore';
+import type { AttMonth } from '../types';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { EmployeePicker } from '../components/EmployeePicker';
 import { FieldSelect } from '../components/FieldSelect';
@@ -119,14 +120,26 @@ function blankTermination(empCode = '', empName = ''): Separation {
 
 export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) => void }) {
   const { user, profile, isOwner } = useAuth();
-  const { employees, family, leaves, staffReqs, separations, resignReqs, config } = useData();
+  const { employees, family, leaves, staffReqs, separations, config } = useData();
   const [filter, setFilter] = useState<'all' | 'overdue' | 'action' | 'urgent' | 'soon'>('all');
   const [boardPick, setBoardPick] = useState<
-    'expired' | 'onleave' | 'pending' | 'overdue' | 'leavers' | 'soon30' | 'coming' | null
+    | 'expired'
+    | 'onleave'
+    | 'pending'
+    | 'resigned'
+    | 'track-on'
+    | 'track-off'
+    | 'track-none'
+    | 'overdue'
+    | 'leavers'
+    | 'soon30'
+    | 'coming'
+    | null
   >(null);
   const [terminate, setTerminate] = useState<Separation | null>(null);
   const [termErr, setTermErr] = useState<string | null>(null);
   const [termSaving, setTermSaving] = useState(false);
+  const [trackMonths, setTrackMonths] = useState<Record<string, AttMonth>>({});
 
   const today = todayISO();
   const termEmp = terminate ? employees.find((e) => e.code === terminate.emp) : undefined;
@@ -202,6 +215,51 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
     [active],
   );
   const leftCount = active.filter((e) => e.cat === 'Left').length;
+  const trackIds = working
+    .map((e) => e.uid)
+    .filter((id): id is string => !!id)
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    const ids = trackIds ? trackIds.split(',') : [];
+    if (!ids.length) {
+      setTrackMonths({});
+      return;
+    }
+    let stop = false;
+    const ym = todayISO().slice(0, 7);
+    const load = async () => {
+      const next: Record<string, AttMonth> = {};
+      for (let i = 0; i < ids.length; i += 8) {
+        const slice = ids.slice(i, i + 8);
+        await Promise.all(
+          slice.map(async (uid) => {
+            next[uid] = await getAttMonth(uid, ym);
+          }),
+        );
+      }
+      if (!stop) setTrackMonths(next);
+    };
+    void load();
+    const timer = setInterval(() => void load(), 120000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, [trackIds]);
+
+  const trackRows = useMemo(() => {
+    const dd = todayISO().slice(8, 10);
+    return working
+      .map((e) => {
+        const pc = e.uid ? trackMonths[e.uid]?.days?.[dd]?.pc : undefined;
+        const state: 'on' | 'off' | 'none' =
+          pc?.in && !pc.out ? 'on' : pc?.in && pc.out ? 'off' : 'none';
+        return { e, state, inn: pc?.in || '', out: pc?.out || '', back: pc?.breakReturn || '' };
+      })
+      .sort((a, b) => a.e.name.localeCompare(b.e.name));
+  }, [working, trackMonths]);
 
   const alerts = useMemo(
     () => buildAlerts(employees, family, leaves, staffReqs, config),
@@ -256,9 +314,14 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
   const leavePending = pendingLeaveRows.length;
   const leaveApproved = leaves.filter((l) => l.status === 'Approved').length;
   const leaveRejected = leaves.filter((l) => l.status === 'Rejected').length;
-  const resignPending =
-    resignReqs.filter((r) => r.req.status === 'Submitted').length +
-    separations.filter((s) => s.status === 'Requested').length;
+  const resignedRows = useMemo(() => {
+    const left = active.filter((e) => e.cat === 'Left').sort((a, b) => a.name.localeCompare(b.name));
+    const seen = new Set(left.map((e) => e.code));
+    const waiting = separations.filter(
+      (s) => s.kind === 'Resignation' && s.status !== 'Rejected' && s.emp && !seen.has(s.emp),
+    );
+    return { left, waiting };
+  }, [active, separations]);
 
   const statusSlices: ChartSlice[] = useMemo(() => {
     const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
@@ -454,18 +517,59 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
               <em>Requests</em>
             </div>
           </button>
-          <div className="board-mini board-mini--soft">
+          <button
+            type="button"
+            className={`board-mini board-mini--soft${boardPick === 'resigned' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'resigned'}
+            onClick={() => setBoardPick((cur) => (cur === 'resigned' ? null : 'resigned'))}
+          >
             <span className="board-mini-icon">
               <DoorIcon />
             </span>
             <div>
-              <strong>{resignPending}</strong>
+              <strong>{resignedRows.left.length}</strong>
               <b>Exit queue</b>
               <em>Resignations</em>
             </div>
-          </div>
+          </button>
         </div>
       </div>
+
+      <section className="track-board">
+        <div className="track-board-head">
+          <h3>PC tracking</h3>
+          <span className="muted">Green means the laptop app is on and recording. Stopped means it signed out.</span>
+        </div>
+        <div className="track-board-pills">
+          <button
+            type="button"
+            className={`track-pill track-pill--on${boardPick === 'track-on' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'track-on'}
+            onClick={() => setBoardPick((cur) => (cur === 'track-on' ? null : 'track-on'))}
+          >
+            <strong>{trackRows.filter((r) => r.state === 'on').length}</strong>
+            <span>Tracking</span>
+          </button>
+          <button
+            type="button"
+            className={`track-pill track-pill--off${boardPick === 'track-off' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'track-off'}
+            onClick={() => setBoardPick((cur) => (cur === 'track-off' ? null : 'track-off'))}
+          >
+            <strong>{trackRows.filter((r) => r.state === 'off').length}</strong>
+            <span>Stopped</span>
+          </button>
+          <button
+            type="button"
+            className={`track-pill track-pill--none${boardPick === 'track-none' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'track-none'}
+            onClick={() => setBoardPick((cur) => (cur === 'track-none' ? null : 'track-none'))}
+          >
+            <strong>{trackRows.filter((r) => r.state === 'none').length}</strong>
+            <span>Not set up</span>
+          </button>
+        </div>
+      </section>
 
       <div className="visa-watch">
         {(
@@ -497,6 +601,14 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
                 ? 'On leave today'
                 : boardPick === 'pending'
                   ? 'Pending leave'
+                  : boardPick === 'resigned'
+                    ? 'Resignations'
+                    : boardPick === 'track-on'
+                      ? 'Tracking'
+                      : boardPick === 'track-off'
+                        ? 'Stopped'
+                        : boardPick === 'track-none'
+                          ? 'Not set up'
                   : boardPick === 'overdue'
                     ? 'Overdue'
                     : boardPick === 'leavers'
@@ -541,6 +653,116 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
                       <td>{a.work || '—'}</td>
                       <td>{a.days ?? '—'}</td>
                       <td>{a.mobile || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : boardPick === 'track-on' || boardPick === 'track-off' || boardPick === 'track-none' ? (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Staff</th>
+                    <th>Tracking</th>
+                    <th>In</th>
+                    <th>Out</th>
+                    <th>Back from break</th>
+                    <th>Working at</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trackRows.filter((r) =>
+                    boardPick === 'track-on' ? r.state === 'on' : boardPick === 'track-off' ? r.state === 'off' : r.state === 'none',
+                  ).length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="muted">
+                        Nobody in this list
+                      </td>
+                    </tr>
+                  )}
+                  {trackRows
+                    .filter((r) =>
+                      boardPick === 'track-on'
+                        ? r.state === 'on'
+                        : boardPick === 'track-off'
+                          ? r.state === 'off'
+                          : r.state === 'none',
+                    )
+                    .map((r) => (
+                      <tr key={r.e.code}>
+                        <td>
+                          <button type="button" className="linkish" onClick={() => onOpenEmployee(r.e.code)}>
+                            {r.e.name}
+                          </button>
+                          <div className="muted">{r.e.code}</div>
+                        </td>
+                        <td>
+                          <span className={`track-dot track-dot--${r.state}`}>
+                            {r.state === 'on' ? 'Tracking' : r.state === 'off' ? 'Stopped' : 'Not set up'}
+                          </span>
+                        </td>
+                        <td>{r.inn || '—'}</td>
+                        <td>{r.out || '—'}</td>
+                        <td>{r.back || '—'}</td>
+                        <td>{r.e.work || '—'}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          ) : boardPick === 'resigned' ? (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Staff</th>
+                    <th>Status</th>
+                    <th>Working at</th>
+                    <th>Visa sponsor</th>
+                    <th>Visa</th>
+                    <th>Left</th>
+                    <th>Mobile</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resignedRows.left.length === 0 && resignedRows.waiting.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="muted">
+                        Nobody in this list
+                      </td>
+                    </tr>
+                  )}
+                  {resignedRows.waiting.map((s) => (
+                    <tr key={s.ref}>
+                      <td>
+                        <button type="button" className="linkish" onClick={() => onOpenEmployee(s.emp)}>
+                          {s.empName}
+                        </button>
+                        <div className="muted">{s.emp}</div>
+                      </td>
+                      <td>{s.status}</td>
+                      <td>{s.kind}</td>
+                      <td>{s.reason || '—'}</td>
+                      <td>—</td>
+                      <td>{s.lastDay || '—'}</td>
+                      <td>{s.contact || '—'}</td>
+                    </tr>
+                  ))}
+                  {resignedRows.left.map((e) => (
+                    <tr key={e.code}>
+                      <td>
+                        <button type="button" className="linkish" onClick={() => onOpenEmployee(e.code)}>
+                          {e.name}
+                        </button>
+                        <div className="muted">{e.code}</div>
+                      </td>
+                      <td>Left</td>
+                      <td>{e.work || '—'}</td>
+                      <td>{e.spons || '—'}</td>
+                      <td>{e.cancel || '—'}</td>
+                      <td>{e.leave || '—'}</td>
+                      <td>{e.mob_c || e.mob_p || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

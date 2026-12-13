@@ -333,6 +333,8 @@ export interface DayPunch {
   out?: string;
   inAt?: string;
   outAt?: string;
+  /** Set when the PC app signs the person back in after a lock or sleep. */
+  breakReturn?: string;
 }
 
 export interface DayFix {
