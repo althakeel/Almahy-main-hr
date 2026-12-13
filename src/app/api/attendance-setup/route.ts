@@ -1,8 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomInt } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getAdminAuth } from '../../../lib/adminAuth';
+import { getAdminAuth, setEmployeePassword } from '../../../lib/adminAuth';
+import { sendDeskMail } from '../../../lib/sendDeskMail';
 import { replaceZipText } from '../../../lib/zipReplace';
+
+function appPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  return Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
+}
+
+function escapeHtml(s: string) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 export const runtime = 'nodejs';
 
@@ -48,12 +59,33 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
+    let password = '';
+    const made = appPassword();
+    const saved = await setEmployeePassword(email, made);
+    if (saved.ok) {
+      password = made;
+      await sendDeskMail({
+        to: email,
+        subject: 'Your Almahy attendance app password',
+        text: [
+          'Your attendance app login is below. The same password is inside the downloaded config.',
+          '',
+          `Email: ${email}`,
+          `Password: ${password}`,
+          '',
+          'Sign in at https://office.almahy.com',
+        ].join('\n'),
+        html: `<p>Your attendance app login is below. The same password is inside the downloaded config.</p>
+<p><strong>Email</strong> ${escapeHtml(email)}<br/><strong>Password</strong> ${escapeHtml(password)}</p>
+<p><a href="https://office.almahy.com">Open the desk</a></p>`,
+      });
+    }
     const config = {
       apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
       projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'almahy-hr-systems',
       authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'almahy-hr-systems.firebaseapp.com',
       email,
-      password: '',
+      password,
       setupToken,
       refreshToken,
       appUrl: 'https://office.almahy.com',

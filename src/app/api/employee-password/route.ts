@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { sendDeskMail } from '../../../lib/sendDeskMail';
 
 export const runtime = 'nodejs';
 
@@ -133,16 +134,9 @@ export async function POST(req: Request) {
     let mailError: string | undefined;
 
     if (body.sendEmail !== false) {
-      const from =
-        process.env.INVITE_FROM_EMAIL ||
-        `Almahy HR <${process.env.SMTP_USER || 'promotion@almahy.com'}>`;
-      if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-        const smtp = await sendViaSmtp({ to: email, subject, text, html, from });
-        if (smtp.ok) emailed = true;
-        else mailError = smtp.error;
-      } else {
-        mailError = 'SMTP not configured — use Gmail link to send the password.';
-      }
+      const mailed = await sendDeskMail({ to: email, subject, text, html });
+      if (mailed.ok) emailed = true;
+      else mailError = mailed.error;
     }
 
     return NextResponse.json({

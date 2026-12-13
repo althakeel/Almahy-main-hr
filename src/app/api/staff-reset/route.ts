@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
 import { randomInt } from 'node:crypto';
 import { findStaffForReset, saveStaffPin } from '../../../lib/staffLogin';
 import { setEmployeePassword } from '../../../lib/adminAuth';
+import { sendDeskMail } from '../../../lib/sendDeskMail';
 
 export const runtime = 'nodejs';
 
@@ -10,46 +10,10 @@ function escapeHtml(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function smtpPass(): string {
-  let pass = (process.env.SMTP_PASS || '').trim();
-  if (
-    (pass.startsWith('"') && pass.endsWith('"')) ||
-    (pass.startsWith("'") && pass.endsWith("'"))
-  ) {
-    pass = pass.slice(1, -1);
-  }
-  return pass;
-}
-
 async function sendMail(to: string, subject: string, text: string, html: string) {
-  const user = process.env.SMTP_USER?.trim();
-  const pass = smtpPass();
-  if (!user || !pass) return { ok: false as const, error: 'Email is not set up on the desk yet.' };
-  const host = process.env.SMTP_HOST?.trim() || 'mail.almahy.com';
-  const configuredPort = Number(process.env.SMTP_PORT || 465);
-  const from = process.env.INVITE_FROM_EMAIL || `Almahy HR <${user}>`;
-  const attempts = [
-    { port: configuredPort, secure: process.env.SMTP_SECURE === 'true' || configuredPort === 465 },
-    { port: 465, secure: true },
-    { port: 587, secure: false },
-  ].filter((a, i, arr) => arr.findIndex((b) => b.port === a.port && b.secure === a.secure) === i);
-  const errors: string[] = [];
-  for (const attempt of attempts) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host,
-        port: attempt.port,
-        secure: attempt.secure,
-        auth: { user, pass },
-        tls: { rejectUnauthorized: false },
-      });
-      await transporter.sendMail({ from, to, subject, text, html });
-      return { ok: true as const };
-    } catch (e) {
-      errors.push(`${host}:${attempt.port} → ${e instanceof Error ? e.message : 'fail'}`);
-    }
-  }
-  return { ok: false as const, error: errors.join(' | ').slice(0, 400) };
+  const sent = await sendDeskMail({ to, subject, text, html });
+  if (sent.ok) return { ok: true as const };
+  return { ok: false as const, error: sent.error };
 }
 
 async function sendFirebaseResetLink(email: string) {
