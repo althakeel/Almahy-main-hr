@@ -272,7 +272,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       else if (data.email && kind === 'password') await signInWithEmailAndPassword(auth, data.email, secret);
       else throw new Error(data.error || 'Could not sign in');
     } catch (e) {
-      setError(authErrorMessage(e));
+      const message = authErrorMessage(e);
+      if (/no 4-digit code is set/i.test(message)) {
+        console.warn(`[staff-login] No 4-digit code is set for ${code.trim().toUpperCase()}`);
+      }
+      setError(message);
       setConnection('disconnected');
       throw e;
     }

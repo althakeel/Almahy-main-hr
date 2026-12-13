@@ -79,6 +79,19 @@ export function AccessView() {
   const picked = staffChoices.find((e) => e.code === pwStaff);
 
   useEffect(() => {
+    const missing = employees.filter((e) => !e.archived && e.name && !e.pinSet);
+    if (!missing.length) {
+      console.log('[staff codes] Every staff record has a 4-digit code.');
+      return;
+    }
+    console.warn(
+      `[staff codes] No 4-digit code is set for ${missing.length} staff:\n${missing
+        .map((e) => `${e.code} · ${e.name}`)
+        .join('\n')}`,
+    );
+  }, [employees]);
+
+  useEffect(() => {
     if (!staffOpen) return;
     const onDown = (e: MouseEvent) => {
       if (!staffRef.current?.contains(e.target as Node)) setStaffOpen(false);

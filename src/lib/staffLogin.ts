@@ -167,7 +167,10 @@ export async function loginWithStaffPin(
   if (!/^\d{4}$/.test(pin)) return { ok: false, error: 'Enter the 4-digit code' };
   const staff = await findStaff(code);
   if (!staff) return { ok: false, error: 'No staff member with that ID' };
-  if (!staff.pinHash) return { ok: false, error: 'No 4-digit code is set for this staff ID' };
+  if (!staff.pinHash) {
+    console.warn(`[staff-login] No 4-digit code is set for ${staff.code}`);
+    return { ok: false, error: 'No 4-digit code is set for this staff ID' };
+  }
   if (!pinMatches(staff.code, pin, staff.pinHash)) return { ok: false, error: 'Wrong staff ID or code' };
   if (!staff.email) return { ok: false, error: 'This staff ID has no email, so the code cannot sign in' };
   return tokenForEmail(staff.email);

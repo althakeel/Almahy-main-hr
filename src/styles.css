@@ -3153,6 +3153,60 @@ code {
   opacity: 0.82;
 }
 
+.visa-watch {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.visa-watch-card {
+  appearance: none;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 14px;
+  padding: 0.85rem 0.95rem 0.95rem;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  font: inherit;
+  color: inherit;
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.visa-watch-card strong {
+  display: block;
+  font-size: 1.8rem;
+  line-height: 1;
+  margin-bottom: 0.35rem;
+}
+
+.visa-watch-card span {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.visa-watch-card--over { border-left-color: #e65747; }
+.visa-watch-card--over strong { color: #e65747; }
+.visa-watch-card--leave { border-left-color: #7c5c9c; }
+.visa-watch-card--leave strong { color: #7c5c9c; }
+.visa-watch-card--soon { border-left-color: #c44538; }
+.visa-watch-card--soon strong { color: #c44538; }
+.visa-watch-card--up { border-left-color: #e0a83f; }
+.visa-watch-card--up strong { color: #e0a83f; }
+
+.visa-watch-card.on,
+.visa-watch-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(28, 22, 20, 0.1);
+}
+
+.visa-watch-list {
+  animation: pinEnter 0.32s var(--ease);
+}
+
 .board-mini-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3174,6 +3228,12 @@ code {
 
 button.board-mini {
   cursor: pointer;
+  width: 100%;
+}
+
+button.board-mini.on {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .board-mini-icon {
@@ -3665,7 +3725,8 @@ button.board-mini {
 
 @media (max-width: 720px) {
   .board-hero-metrics,
-  .board-mini-grid {
+  .board-mini-grid,
+  .visa-watch {
     grid-template-columns: 1fr 1fr;
   }
   .board-leave-body {

@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { buildAlerts, visaStatus } from '../lib/visa';
+import { buildAlerts, effectiveVisaExpiry, visaStatus } from '../lib/visa';
 import { SheetImportPanel } from '../components/SheetImportPanel';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
 import type { LeaveApproval, Separation } from '../types';
 import { TRACKED_STATUSES } from '../types';
-import { todayISO, nowISO } from '../lib/dates';
+import { daysLeft, todayISO, nowISO } from '../lib/dates';
 import { applyExitToEmployee, makeSeparationRef } from '../lib/separation';
 import { saveEmployee, saveSeparation } from '../lib/firestore';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
@@ -121,6 +121,9 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
   const { user, profile, isOwner } = useAuth();
   const { employees, family, leaves, staffReqs, separations, resignReqs, config } = useData();
   const [filter, setFilter] = useState<'all' | 'overdue' | 'action' | 'urgent' | 'soon'>('all');
+  const [boardPick, setBoardPick] = useState<
+    'expired' | 'onleave' | 'pending' | 'overdue' | 'leavers' | 'soon30' | 'coming' | null
+  >(null);
   const [terminate, setTerminate] = useState<Separation | null>(null);
   const [termErr, setTermErr] = useState<string | null>(null);
   const [termSaving, setTermSaving] = useState(false);
@@ -205,7 +208,34 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
     [employees, family, leaves, staffReqs, config],
   );
 
-  const expired = alerts.filter((a) => a.kind === 'overdue').length;
+  const visaWatch = useMemo(() => {
+    const buckets: Record<'overdue' | 'leavers' | 'soon30' | 'coming', typeof employees> = {
+      overdue: [],
+      leavers: [],
+      soon30: [],
+      coming: [],
+    };
+    for (const e of employees) {
+      if (e.archived) continue;
+      if (e.cat === 'Left' && e.cancel === 'Not Cancelled') {
+        buckets.leavers.push(e);
+        continue;
+      }
+      if (!TRACKED_STATUSES.includes(e.cat as (typeof TRACKED_STATUSES)[number])) continue;
+      const d = daysLeft(effectiveVisaExpiry(e));
+      if (d == null) continue;
+      if (d < 0) buckets.overdue.push(e);
+      else if (d <= 30) buckets.soon30.push(e);
+      else if (d <= 90) buckets.coming.push(e);
+    }
+    const byDays = (a: (typeof employees)[number], b: (typeof employees)[number]) =>
+      (daysLeft(effectiveVisaExpiry(a)) ?? 9999) - (daysLeft(effectiveVisaExpiry(b)) ?? 9999);
+    buckets.overdue.sort(byDays);
+    buckets.soon30.sort(byDays);
+    buckets.coming.sort(byDays);
+    buckets.leavers.sort((a, b) => a.name.localeCompare(b.name));
+    return buckets;
+  }, [employees]);
   const filtered = filter === 'all' ? alerts : alerts.filter((a) => a.kind === filter);
   const emptyRegister = employees.length === 0;
 
@@ -213,10 +243,17 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
     .filter((e) => e.payroll === 'Yes' && (e.cur || 'AED') === 'AED')
     .reduce((s, e) => s + (Number(e.sal) || 0), 0);
 
-  const onLeaveToday = leaves.filter(
-    (l) => l.status === 'Approved' && l.start <= today && l.end >= today,
-  ).length;
-  const leavePending = leaves.filter((l) => l.status === 'Requested').length;
+  const onLeaveRows = useMemo(
+    () => leaves.filter((l) => l.status === 'Approved' && l.start <= today && l.end >= today),
+    [leaves, today],
+  );
+  const pendingLeaveRows = useMemo(
+    () => leaves.filter((l) => l.status === 'Requested'),
+    [leaves],
+  );
+  const expiredRows = useMemo(() => alerts.filter((a) => a.kind === 'overdue'), [alerts]);
+  const onLeaveToday = onLeaveRows.length;
+  const leavePending = pendingLeaveRows.length;
   const leaveApproved = leaves.filter((l) => l.status === 'Approved').length;
   const leaveRejected = leaves.filter((l) => l.status === 'Rejected').length;
   const resignPending =
@@ -374,19 +411,25 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
         <div className="board-mini-grid">
           <button
             type="button"
-            className="board-mini board-mini--coral"
-            onClick={() => setFilter(filter === 'overdue' ? 'all' : 'overdue')}
+            className={`board-mini board-mini--coral${boardPick === 'expired' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'expired'}
+            onClick={() => setBoardPick((cur) => (cur === 'expired' ? null : 'expired'))}
           >
             <span className="board-mini-icon">
               <CalIcon />
             </span>
             <div>
-              <strong>{expired}</strong>
+              <strong>{expiredRows.length}</strong>
               <b>Expired</b>
               <em>Visas / docs</em>
             </div>
           </button>
-          <div className="board-mini board-mini--mint">
+          <button
+            type="button"
+            className={`board-mini board-mini--mint${boardPick === 'onleave' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'onleave'}
+            onClick={() => setBoardPick((cur) => (cur === 'onleave' ? null : 'onleave'))}
+          >
             <span className="board-mini-icon">
               <PlaneIcon />
             </span>
@@ -395,8 +438,13 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
               <b>On leave</b>
               <em>Today</em>
             </div>
-          </div>
-          <div className="board-mini board-mini--gold">
+          </button>
+          <button
+            type="button"
+            className={`board-mini board-mini--gold${boardPick === 'pending' ? ' on' : ''}`}
+            aria-pressed={boardPick === 'pending'}
+            onClick={() => setBoardPick((cur) => (cur === 'pending' ? null : 'pending'))}
+          >
             <span className="board-mini-icon">
               <DocIcon />
             </span>
@@ -405,41 +453,183 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
               <b>Pending leave</b>
               <em>Requests</em>
             </div>
-          </div>
-          {isOwner ? (
-            <button type="button" className="board-mini board-mini--soft" onClick={openTerminate}>
-              <span className="board-mini-icon">
-                <DoorIcon />
-              </span>
-              <div>
-                <strong>{resignPending}</strong>
-                <b>Terminate</b>
-                <em>Owner exit form</em>
-              </div>
-            </button>
-          ) : (
-            <div className="board-mini board-mini--soft">
-              <span className="board-mini-icon">
-                <DoorIcon />
-              </span>
-              <div>
-                <strong>{resignPending}</strong>
-                <b>Exit queue</b>
-                <em>Resign / terminate</em>
-              </div>
+          </button>
+          <div className="board-mini board-mini--soft">
+            <span className="board-mini-icon">
+              <DoorIcon />
+            </span>
+            <div>
+              <strong>{resignPending}</strong>
+              <b>Exit queue</b>
+              <em>Resignations</em>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
-      {isOwner && (
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn danger" onClick={openTerminate}>
-            Terminate staff
+      <div className="visa-watch">
+        {(
+          [
+            ['overdue', 'Overdue', visaWatch.overdue.length, 'visa-watch-card--over'],
+            ['leavers', 'Leavers — visa not cancelled', visaWatch.leavers.length, 'visa-watch-card--leave'],
+            ['soon30', 'Within 30 days', visaWatch.soon30.length, 'visa-watch-card--soon'],
+            ['coming', 'Coming up', visaWatch.coming.length, 'visa-watch-card--up'],
+          ] as const
+        ).map(([key, label, count, tone]) => (
+          <button
+            key={key}
+            type="button"
+            className={`visa-watch-card ${tone}${boardPick === key ? ' on' : ''}`}
+            aria-pressed={boardPick === key}
+            onClick={() => setBoardPick((cur) => (cur === key ? null : key))}
+          >
+            <strong>{count}</strong>
+            <span>{label}</span>
           </button>
-        </div>
+        ))}
+      </div>
+      {boardPick && (
+        <section className="board-card visa-watch-list">
+          <h3>
+            {boardPick === 'expired'
+              ? 'Expired'
+              : boardPick === 'onleave'
+                ? 'On leave today'
+                : boardPick === 'pending'
+                  ? 'Pending leave'
+                  : boardPick === 'overdue'
+                    ? 'Overdue'
+                    : boardPick === 'leavers'
+                      ? 'Leavers — visa not cancelled'
+                      : boardPick === 'soon30'
+                        ? 'Within 30 days'
+                        : 'Coming up'}
+          </h3>
+          {boardPick === 'expired' ? (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Staff</th>
+                    <th>What expired</th>
+                    <th>Working at</th>
+                    <th>Days</th>
+                    <th>Mobile</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expiredRows.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="muted">
+                        Nobody in this list
+                      </td>
+                    </tr>
+                  )}
+                  {expiredRows.map((a) => (
+                    <tr key={a.id}>
+                      <td>
+                        {a.empId ? (
+                          <button type="button" className="linkish" onClick={() => onOpenEmployee(a.empId!)}>
+                            {a.empName}
+                          </button>
+                        ) : (
+                          a.empName
+                        )}
+                        <div className="muted">{a.code || a.empId}</div>
+                      </td>
+                      <td>{a.text}</td>
+                      <td>{a.work || '—'}</td>
+                      <td>{a.days ?? '—'}</td>
+                      <td>{a.mobile || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : boardPick === 'onleave' || boardPick === 'pending' ? (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Staff</th>
+                    <th>Type</th>
+                    <th>From</th>
+                    <th>To</th>
+                    <th>Days</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(boardPick === 'onleave' ? onLeaveRows : pendingLeaveRows).length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="muted">
+                        Nobody in this list
+                      </td>
+                    </tr>
+                  )}
+                  {(boardPick === 'onleave' ? onLeaveRows : pendingLeaveRows).map((l) => (
+                    <tr key={l.ref}>
+                      <td>
+                        <button type="button" className="linkish" onClick={() => onOpenEmployee(l.emp)}>
+                          {l.empName}
+                        </button>
+                        <div className="muted">{l.emp}</div>
+                      </td>
+                      <td>{l.type}</td>
+                      <td>{l.start}</td>
+                      <td>{l.end}</td>
+                      <td>{l.days}</td>
+                      <td>{l.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Staff</th>
+                    <th>Status</th>
+                    <th>Working at</th>
+                    <th>Visa sponsor</th>
+                    <th>Days</th>
+                    <th>Mobile</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visaWatch[boardPick].length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="muted">
+                        Nobody in this list
+                      </td>
+                    </tr>
+                  )}
+                  {visaWatch[boardPick].map((e) => (
+                    <tr key={e.code}>
+                      <td>
+                        <button type="button" className="linkish" onClick={() => onOpenEmployee(e.code)}>
+                          {e.name}
+                        </button>
+                        <div className="muted">{e.code}</div>
+                      </td>
+                      <td>{e.cat}</td>
+                      <td>{e.work || '—'}</td>
+                      <td>{e.spons || '—'}</td>
+                      <td>{daysLeft(effectiveVisaExpiry(e)) ?? '—'}</td>
+                      <td>{e.mob_c || e.mob_p || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
+      {!boardPick && (
+      <>
       <div className="board-row board-row--2">
         <section className="board-card board-card--grow">
           <h3>Headcount by company</h3>
@@ -584,6 +774,8 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
           </table>
         </div>
       </section>
+      </>
+      )}
 
       {isOwner && terminate &&
         createPortal(
