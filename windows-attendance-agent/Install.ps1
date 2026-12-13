@@ -123,17 +123,20 @@ try {
 
   # Load / update config credentials
   $cfg = Get-Content $cfgDest -Raw | ConvertFrom-Json
+  $hasSetup = $cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken
   $needCreds = (
-    -not $cfg.email -or
-    -not $cfg.password -or
-    $cfg.email -match 'example\.com|company\.com' -or
-    $cfg.password -match 'CHANGE_ME|their-desk-password|set-on-first-run'
+    -not $hasSetup -and (
+      -not $cfg.email -or
+      -not $cfg.password -or
+      $cfg.email -match 'example\.com|company\.com' -or
+      $cfg.password -match 'CHANGE_ME|their-desk-password|set-on-first-run'
+    )
   )
 
   if ($Email) { $cfg.email = $Email.Trim().ToLower() }
   if ($Password) { $cfg.password = $Password }
 
-  if (($needCreds -or -not $cfg.email -or -not $cfg.password) -and -not $Quiet) {
+  if ($needCreds -and -not $Quiet) {
     $promptEmail = if ($cfg.email) { $cfg.email } else { '' }
     $inputEmail = [Microsoft.VisualBasic.Interaction]::InputBox(
       'Staff login email (same as Staff & Visa Desk):',

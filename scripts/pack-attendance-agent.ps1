@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 $files = @(
   'AlmahyAttendance.exe',
+  'AlmahyAttendance.ps1',
   'Install.bat',
   'Install-Admin.bat',
   'Install.ps1',

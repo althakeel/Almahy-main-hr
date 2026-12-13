@@ -219,6 +219,7 @@ export function AttendanceView() {
                 <tr>
                   <th>Code</th>
                   <th>Employee</th>
+                  <th>Duty</th>
                   <th>Arrived</th>
                   <th>Left</th>
                   <th>Hours</th>
@@ -247,7 +248,14 @@ export function AttendanceView() {
                       ) : (
                         <strong>{e.name}</strong>
                       )}
+                      {punch.inn && !punch.out ? (
+                        <span className="track-dot track-dot--on" title="Signed in" aria-label="Signed in" />
+                      ) : null}
                       <div className="muted">{e.title || e.work}</div>
+                    </td>
+                    <td>
+                      {e.dutyStart || config.office.start}–{e.dutyEnd || config.office.end}
+                      {!e.dutyStart && !e.dutyEnd ? <div className="muted">Office hours</div> : null}
                     </td>
                     <td>{punch.inn || '—'}</td>
                     <td>{punch.out || '—'}</td>

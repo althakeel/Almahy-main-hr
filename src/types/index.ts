@@ -119,6 +119,10 @@ export interface Employee {
   docs?: EmployeeDoc[];
   leaveEnt?: number;
   leaveCarry?: number;
+  /** This person's own duty start, HH:mm. Blank uses the office start in Settings. */
+  dutyStart?: string;
+  /** This person's own duty end, HH:mm. Blank uses the office end in Settings. */
+  dutyEnd?: string;
   /** Direct manager employee code for leave approvals */
   managerCode?: string;
   /** HR approver employee code for leave approvals */

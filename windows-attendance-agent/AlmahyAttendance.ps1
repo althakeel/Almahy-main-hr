@@ -114,7 +114,8 @@ function Read-Config {
   if (-not $cfg.apiKey -or $cfg.apiKey -like 'YOUR_*') {
     throw 'Set apiKey in config.json'
   }
-  if (-not $cfg.email -or -not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password') {
+  $hasSetup = $cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken
+  if (-not $hasSetup -and (-not $cfg.email -or -not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password')) {
     throw 'Set email and password in config.json'
   }
   if (-not $cfg.projectId) { $cfg | Add-Member projectId 'almahy-hr-systems' -Force }
@@ -157,7 +158,31 @@ function Load-Session {
   } catch { return $null }
 }
 
+function Clear-SetupToken($Cfg) {
+  if (-not $Cfg.PSObject.Properties['setupToken'] -or -not $Cfg.setupToken) { return }
+  $Cfg.setupToken = ''
+  ($Cfg | ConvertTo-Json -Depth 6) | Set-Content -Path $ConfigPath -Encoding UTF8
+}
+
 function Invoke-FirebaseSignIn($Cfg) {
+  if ($Cfg.PSObject.Properties['setupToken'] -and $Cfg.setupToken) {
+    $url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=$($Cfg.apiKey)"
+    $body = @{ token = $Cfg.setupToken; returnSecureToken = $true } | ConvertTo-Json
+    $r = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body
+    $lookupUrl = "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$($Cfg.apiKey)"
+    $who = Invoke-RestMethod -Method Post -Uri $lookupUrl -ContentType 'application/json' -Body (@{ idToken = $r.idToken } | ConvertTo-Json)
+    $user = $who.users[0]
+    $session = @{
+      idToken      = $r.idToken
+      refreshToken = $r.refreshToken
+      localId      = $user.localId
+      email        = if ($user.email) { $user.email } else { $Cfg.email }
+      expiresAt    = (Get-Date).AddSeconds([int]$r.expiresIn - 60)
+    }
+    Save-Session $session
+    Clear-SetupToken $Cfg
+    return $session
+  }
   $url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$($Cfg.apiKey)"
   $body = @{ email = $Cfg.email; password = $Cfg.password; returnSecureToken = $true } | ConvertTo-Json
   $r = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/json' -Body $body

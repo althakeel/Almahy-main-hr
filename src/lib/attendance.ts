@@ -53,6 +53,8 @@ export function dayStatus(
       l.end >= date,
   );
   const punch = effectivePunch(day);
+  const dutyStart = emp.dutyStart || office.start;
+  const dutyEnd = emp.dutyEnd || office.end;
   if (onLeave && !punch.inn) return { status: 'On leave' };
   if (!punch.inn && !punch.out) {
     if (isWeekendDate(date, office.week)) return { status: 'Weekend' };
@@ -61,14 +63,14 @@ export function dayStatus(
     return { status: 'Absent' };
   }
   if (date === today && punch.inn && !punch.out) {
-    const lateMins = minutesBetween(office.start, punch.inn) - office.grace;
+    const lateMins = minutesBetween(dutyStart, punch.inn) - office.grace;
     if (lateMins > 0) return { status: 'In office', detail: `late ${lateMins}m` };
     return { status: 'In office' };
   }
   if (punch.inn && !punch.out && date < today) return { status: 'No check-out' };
-  const lateMins = punch.inn ? minutesBetween(office.start, punch.inn) - office.grace : 0;
+  const lateMins = punch.inn ? minutesBetween(dutyStart, punch.inn) - office.grace : 0;
   if (lateMins > 0) return { status: 'Late', detail: `${lateMins}m` };
-  if (punch.out && minutesBetween(punch.out, office.end) > 0) return { status: 'Left early' };
+  if (punch.out && minutesBetween(punch.out, dutyEnd) > 0) return { status: 'Left early' };
   return { status: 'Present' };
 }
 

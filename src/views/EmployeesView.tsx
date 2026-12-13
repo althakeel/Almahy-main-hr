@@ -745,6 +745,24 @@ export function EmployeesView({
                 <EmptyHint show={isBlank(editing.vtype)} />
               </label>
               <label>
+                Duty start
+                <input
+                  type="time"
+                  value={editing.dutyStart || ''}
+                  onChange={(e) => setEditing({ ...editing, dutyStart: e.target.value })}
+                />
+                <span className="muted">Blank uses the office start in Settings.</span>
+              </label>
+              <label>
+                Duty end
+                <input
+                  type="time"
+                  value={editing.dutyEnd || ''}
+                  onChange={(e) => setEditing({ ...editing, dutyEnd: e.target.value })}
+                />
+                <span className="muted">Blank uses the office end in Settings.</span>
+              </label>
+              <label>
                 Hire date
                 <input
                   type="date"
