@@ -123,7 +123,7 @@ try {
 
   # Load / update config credentials
   $cfg = Get-Content $cfgDest -Raw | ConvertFrom-Json
-  $hasSetup = $cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken
+  $hasSetup = ($cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken) -or ($cfg.PSObject.Properties['refreshToken'] -and $cfg.refreshToken)
   $needCreds = (
     -not $hasSetup -and (
       -not $cfg.email -or

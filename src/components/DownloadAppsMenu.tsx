@@ -64,7 +64,8 @@ export function DownloadAppsMenu() {
       const idToken = await user.getIdToken();
       const res = await fetch('/api/attendance-setup', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
+        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: user.refreshToken }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };

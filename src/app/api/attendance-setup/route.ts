@@ -10,22 +10,37 @@ export async function POST(req: Request) {
   try {
     const header = req.headers.get('authorization') || '';
     const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';
-    const auth = await getAdminAuth();
-    if (!auth || !idToken) {
+    if (!idToken) {
       return NextResponse.json(
         { ok: false, error: 'Sign in first so the app can be set up as you.' },
         { status: 401 },
       );
     }
-    const caller = await auth.verifyIdToken(idToken);
-    const email = (caller.email || '').trim().toLowerCase();
-    if (!email) {
+    const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '';
+    const lookup = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      },
+    );
+    const looked = (await lookup.json()) as { users?: { email?: string; localId?: string }[]; error?: { message?: string } };
+    const account = looked.users?.[0];
+    if (!lookup.ok || !account?.email) {
       return NextResponse.json(
-        { ok: false, error: 'This login has no email, so the app cannot be set up.' },
-        { status: 400 },
+        { ok: false, error: 'Your sign-in expired. Sign out, sign in again, then download.' },
+        { status: 401 },
       );
     }
-    const setupToken = await auth.createCustomToken(caller.uid);
+    const email = account.email.trim().toLowerCase();
+    const body = (await req.json().catch(() => ({}))) as { refreshToken?: string };
+    const refreshToken = (body.refreshToken || '').trim();
+    let setupToken = '';
+    if (!refreshToken) {
+      const auth = await getAdminAuth();
+      if (auth && account.localId) setupToken = await auth.createCustomToken(account.localId);
+    }
     const config = {
       apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
       projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'almahy-hr-systems',
@@ -33,6 +48,7 @@ export async function POST(req: Request) {
       email,
       password: '',
       setupToken,
+      refreshToken,
       appUrl: 'https://office.almahy.com',
       mode: 'employee',
       silent: true,

@@ -114,7 +114,7 @@ function Read-Config {
   if (-not $cfg.apiKey -or $cfg.apiKey -like 'YOUR_*') {
     throw 'Set apiKey in config.json'
   }
-  $hasSetup = $cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken
+  $hasSetup = ($cfg.PSObject.Properties['setupToken'] -and $cfg.setupToken) -or ($cfg.PSObject.Properties['refreshToken'] -and $cfg.refreshToken)
   if (-not $hasSetup -and (-not $cfg.email -or -not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password')) {
     throw 'Set email and password in config.json'
   }
@@ -159,9 +159,18 @@ function Load-Session {
 }
 
 function Clear-SetupToken($Cfg) {
-  if (-not $Cfg.PSObject.Properties['setupToken'] -or -not $Cfg.setupToken) { return }
-  $Cfg.setupToken = ''
-  ($Cfg | ConvertTo-Json -Depth 6) | Set-Content -Path $ConfigPath -Encoding UTF8
+  $changed = $false
+  if ($Cfg.PSObject.Properties['setupToken'] -and $Cfg.setupToken) {
+    $Cfg.setupToken = ''
+    $changed = $true
+  }
+  if ($Cfg.PSObject.Properties['refreshToken'] -and $Cfg.refreshToken) {
+    $Cfg.refreshToken = ''
+    $changed = $true
+  }
+  if ($changed) {
+    ($Cfg | ConvertTo-Json -Depth 6) | Set-Content -Path $ConfigPath -Encoding UTF8
+  }
 }
 
 function Invoke-FirebaseSignIn($Cfg) {
@@ -178,6 +187,21 @@ function Invoke-FirebaseSignIn($Cfg) {
       localId      = $user.localId
       email        = if ($user.email) { $user.email } else { $Cfg.email }
       expiresAt    = (Get-Date).AddSeconds([int]$r.expiresIn - 60)
+    }
+    Save-Session $session
+    Clear-SetupToken $Cfg
+    return $session
+  }
+  if ($Cfg.PSObject.Properties['refreshToken'] -and $Cfg.refreshToken) {
+    $url = "https://securetoken.googleapis.com/v1/token?key=$($Cfg.apiKey)"
+    $body = "grant_type=refresh_token&refresh_token=$([uri]::EscapeDataString($Cfg.refreshToken))"
+    $r = Invoke-RestMethod -Method Post -Uri $url -ContentType 'application/x-www-form-urlencoded' -Body $body
+    $session = @{
+      idToken      = $r.id_token
+      refreshToken = $r.refresh_token
+      localId      = $r.user_id
+      email        = $Cfg.email
+      expiresAt    = (Get-Date).AddSeconds([int]$r.expires_in - 60)
     }
     Save-Session $session
     Clear-SetupToken $Cfg
