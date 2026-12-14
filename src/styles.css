@@ -763,6 +763,20 @@ a.btn {
   gap: 2px;
 }
 
+.dl-menu-search {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.35rem 0.7rem 0.2rem;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.78rem;
+}
+
+.dl-menu-list {
+  max-height: 220px;
+  overflow: auto;
+}
+
 .dl-menu-head {
   font-size: 0.72rem;
   font-weight: 700;

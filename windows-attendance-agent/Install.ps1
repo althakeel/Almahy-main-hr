@@ -139,6 +139,11 @@ try {
   if ($Email) { $cfg.email = $Email.Trim().ToLower() }
   if ($Password) { $cfg.password = $Password }
 
+  $placeholderEmail = -not $cfg.email -or $cfg.email -match 'example\.com|company\.com|staff@company'
+  if ($placeholderEmail -and -not $Email) {
+    throw "This installer is not set up for a staff member. On the desk, download the app for that person (for example Rohith), extract the zip, then run Install.bat."
+  }
+
   if ($needCreds -and -not $Quiet) {
     $promptEmail = if ($cfg.email) { $cfg.email } else { '' }
     $inputEmail = [Microsoft.VisualBasic.Interaction]::InputBox(
@@ -231,8 +236,10 @@ try {
   }
 
   $scope = if ($AllUsers) { 'All users on this PC (Program Files)' } else { 'This Windows user' }
+  $who = if ($cfg.PSObject.Properties['staffName'] -and $cfg.staffName) { $cfg.staffName } else { $cfg.email }
+  $code = if ($cfg.PSObject.Properties['staffCode'] -and $cfg.staffCode) { $cfg.staffCode } else { '' }
   $msg = @"
-Almahy Attendance EXE is installed and controlling this laptop.
+This laptop is set up for $who$(if ($code) { " ($code)" } else { '' }).
 
 Folder: $Dest
 Scope: $scope

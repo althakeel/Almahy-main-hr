@@ -58,38 +58,43 @@ export function DownloadAppsMenu() {
     };
   }, [open]);
 
-  const downloadMine = async () => {
+  const [staffQ, setStaffQ] = useState('');
+
+  const downloadConfigured = async (empCode?: string) => {
     if (!user) return;
     setMineBusy(true);
     setMineErr(null);
     try {
       const idToken = await user.getIdToken(true);
       const withToken = user as typeof user & { stsTokenManager?: { refreshToken?: string } };
-      const refreshToken = user.refreshToken || withToken.stsTokenManager?.refreshToken || '';
-      if (!refreshToken) {
+      const refreshToken = empCode ? '' : user.refreshToken || withToken.stsTokenManager?.refreshToken || '';
+      if (!empCode && !refreshToken) {
         throw new Error('Could not read this sign-in. Sign out, sign in again, then download.');
       }
       const mail = (user.email || '').toLowerCase();
-      const mine = employees.find((e) => `${e.mail_c || ''} ${e.mail_p || ''}`.toLowerCase().includes(mail));
+      const mine = empCode
+        ? employees.find((e) => e.code === empCode)
+        : employees.find((e) => `${e.mail_c || ''} ${e.mail_p || ''}`.toLowerCase().includes(mail));
       const res = await fetch('/api/attendance-setup', {
         method: 'POST',
         headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken, dutyEnd: mine?.dutyEnd || '' }),
+        body: JSON.stringify({ refreshToken, dutyEnd: mine?.dutyEnd || '', empCode: empCode || '' }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error || 'Could not prepare your app');
+        throw new Error(data.error || 'Could not prepare the app');
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
+      const named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
       a.href = url;
-      a.download = 'AlmahyAttendance-Setup.zip';
+      a.download = named?.[1] || 'AlmahyAttendance-Setup.zip';
       a.click();
       URL.revokeObjectURL(url);
       setOpen(false);
     } catch (e) {
-      setMineErr(e instanceof Error ? e.message : 'Could not prepare your app');
+      setMineErr(e instanceof Error ? e.message : 'Could not prepare the app');
     } finally {
       setMineBusy(false);
     }
@@ -128,7 +133,7 @@ export function DownloadAppsMenu() {
             role="menuitem"
             className="dl-menu-item"
             disabled={mineBusy}
-            onClick={() => void downloadMine()}
+            onClick={() => void downloadConfigured()}
           >
             <strong>{mineBusy ? 'Preparing your app…' : 'Download my app'}</strong>
             <span>Click Extract all, open the new folder, then double-click Install.bat and choose Yes. Do not open the app from inside the zip.</span>
@@ -165,17 +170,41 @@ export function DownloadAppsMenu() {
             <span>Unzip, double-click Install-Desk.bat. Adds a Desktop and Start menu shortcut.</span>
           </a>
 
-          <div className="dl-menu-head">Staff laptops</div>
-          <a
-            role="menuitem"
-            className="dl-menu-item"
-            href="/downloads/AlmahyAttendance-Setup.zip"
-            download
-            onClick={() => setOpen(false)}
-          >
-            <strong>PC attendance app (EXE)</strong>
-            <span>Runs hidden in the background. Unzip, right-click Install-Admin.bat → Run as administrator.</span>
-          </a>
+          <div className="dl-menu-head">Staff laptop</div>
+          <label className="dl-menu-search">
+            Download app for
+            <input
+              type="search"
+              placeholder="Name, ID, or email"
+              value={staffQ}
+              onChange={(e) => setStaffQ(e.target.value)}
+            />
+          </label>
+          <div className="dl-menu-list">
+            {employees
+              .filter((e) => !e.archived && (e.mail_c || e.mail_p))
+              .filter((e) => {
+                const q = staffQ.trim().toLowerCase();
+                if (!q) return false;
+                return [e.name, e.code, e.mail_c, e.mail_p].join(' ').toLowerCase().includes(q);
+              })
+              .slice(0, 8)
+              .map((e) => (
+                <button
+                  key={e.code}
+                  type="button"
+                  className="dl-menu-item"
+                  disabled={mineBusy}
+                  onClick={() => void downloadConfigured(e.code)}
+                >
+                  <strong>
+                    {mineBusy ? 'Preparing…' : e.name} · {e.code}
+                  </strong>
+                  <span>{e.mail_c || e.mail_p}</span>
+                </button>
+              ))}
+          </div>
+          {mineErr && !staffOnly ? <p className="dl-menu-hint">{mineErr}</p> : null}
         </div>
       )}
     </div>

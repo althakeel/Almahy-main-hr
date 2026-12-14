@@ -78,6 +78,14 @@ try {
   $script:SingleInstance = New-Object System.Threading.Mutex($true, 'Global\AlmahyAttendanceAgent', [ref]$created)
   if (-not $created) {
     Write-Log 'Another Almahy Attendance instance is already running — exiting.'
+    if ($ScriptDir -match '\\Temp\\' -and $ScriptDir -match '\.zip') {
+      [Windows.Forms.MessageBox]::Show(
+        "Unzip the download first. Click Extract all, open that folder, then double-click Install.bat. Do not open the app from inside the zip.",
+        'Almahy Attendance',
+        'OK',
+        'Information'
+      ) | Out-Null
+    }
     exit 0
   }
 } catch { }

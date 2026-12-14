@@ -44,20 +44,66 @@ export async function POST(req: Request) {
         { status: 401 },
       );
     }
-    const email = account.email.trim().toLowerCase();
-    const body = (await req.json().catch(() => ({}))) as { refreshToken?: string; dutyEnd?: string };
-    const refreshToken = (body.refreshToken || '').trim();
-    const dutyEnd = (body.dutyEnd || '').trim();
-    let setupToken = '';
-    if (!refreshToken) {
+    const signedInEmail = account.email.trim().toLowerCase();
+    const body = (await req.json().catch(() => ({}))) as {
+      refreshToken?: string;
+      dutyEnd?: string;
+      empCode?: string;
+    };
+    const empCode = (body.empCode || '').trim();
+    let email = signedInEmail;
+    let staffName = '';
+    let staffCode = '';
+    let dutyEnd = (body.dutyEnd || '').trim();
+    let refreshToken = (body.refreshToken || '').trim();
+    if (empCode) {
       const auth = await getAdminAuth();
-      if (auth && account.localId) setupToken = await auth.createCustomToken(account.localId);
+      if (!auth) {
+        return NextResponse.json(
+          { ok: false, error: 'The desk cannot set up a personal app yet.' },
+          { status: 500 },
+        );
+      }
+      const caller = await auth.verifyIdToken(idToken);
+      const { getFirestore } = await import('firebase-admin/firestore');
+      const db = getFirestore();
+      const profile = await db.collection('users').doc(caller.uid).get();
+      const callerRole = String(profile.data()?.role || '');
+      if (callerRole !== 'hr' && callerRole !== 'owner') {
+        return NextResponse.json({ ok: false, error: 'Only HR can download an app for someone else.' }, { status: 403 });
+      }
+      const emp = await db.collection('employees').doc(empCode).get();
+      if (!emp.exists) {
+        return NextResponse.json({ ok: false, error: 'That staff record was not found.' }, { status: 404 });
+      }
+      const data = emp.data() || {};
+      email = String(data.mail_p || data.mail_c || '').trim().toLowerCase();
+      staffName = String(data.name || '');
+      staffCode = String(data.code || emp.id);
+      dutyEnd = dutyEnd || String(data.dutyEnd || '');
+      refreshToken = '';
+      if (!email) {
+        return NextResponse.json(
+          { ok: false, error: `${staffName || staffCode} has no email on the staff record.` },
+          { status: 400 },
+        );
+      }
     }
-    if (!refreshToken && !setupToken) {
-      return NextResponse.json(
-        { ok: false, error: 'Could not read this sign-in. Sign out, sign in again, then download.' },
-        { status: 400 },
-      );
+    if (!staffCode) {
+      const authLookup = await getAdminAuth();
+      if (authLookup) {
+        const { getFirestore } = await import('firebase-admin/firestore');
+        const emps = await getFirestore().collection('employees').get();
+        for (const row of emps.docs) {
+          const data = row.data();
+          const blob = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+          if (!blob.includes(email)) continue;
+          staffCode = String(data.code || row.id);
+          staffName = staffName || String(data.name || '');
+          if (!dutyEnd) dutyEnd = String(data.dutyEnd || '');
+          break;
+        }
+      }
     }
     let password = '';
     const made = appPassword();
@@ -68,8 +114,10 @@ export async function POST(req: Request) {
         to: email,
         subject: 'Your Almahy attendance app password',
         text: [
-          'Your attendance app login is below. The same password is inside the downloaded config.',
+          `This attendance app is for ${staffName || email}${staffCode ? ` (${staffCode})` : ''}.`,
+          'The same password is inside the downloaded config.',
           '',
+          staffCode ? `Staff ID: ${staffCode}` : '',
           `Email: ${email}`,
           `Password: ${password}`,
           '',
@@ -80,12 +128,33 @@ export async function POST(req: Request) {
 <p><a href="https://office.almahy.com">Open the desk</a></p>`,
       });
     }
+    if (empCode && !password) {
+      return NextResponse.json(
+        { ok: false, error: `Could not create ${staffName || email}'s app password.` },
+        { status: 500 },
+      );
+    }
+    let setupToken = '';
+    const authForToken = await getAdminAuth();
+    if (empCode && saved.ok && authForToken) {
+      setupToken = await authForToken.createCustomToken(saved.uid);
+    } else if (!refreshToken && authForToken && account.localId) {
+      setupToken = await authForToken.createCustomToken(account.localId);
+    }
+    if (!refreshToken && !setupToken && !password) {
+      return NextResponse.json(
+        { ok: false, error: 'Could not read this sign-in. Sign out, sign in again, then download.' },
+        { status: 400 },
+      );
+    }
     const config = {
       apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
       projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'almahy-hr-systems',
       authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'almahy-hr-systems.firebaseapp.com',
       email,
       password,
+      staffCode,
+      staffName,
       setupToken,
       refreshToken,
       appUrl: 'https://office.almahy.com',
@@ -109,7 +178,7 @@ export async function POST(req: Request) {
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': 'attachment; filename="AlmahyAttendance-Setup.zip"',
+        'Content-Disposition': `attachment; filename="AlmahyAttendance-${staffCode || 'Setup'}.zip"`,
         'Cache-Control': 'no-store',
       },
     });
