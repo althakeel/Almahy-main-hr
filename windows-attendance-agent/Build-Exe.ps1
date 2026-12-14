@@ -27,7 +27,7 @@ Invoke-ps2exe `
   -description 'Almahy Staff PC attendance — Firebase connected' `
   -company 'Almahy Legal Services' `
   -product 'Almahy Attendance' `
-  -version '1.4.0.0' `
+  -version '1.5.0.0' `
   -STA `
   -requireAdmin:$false
 

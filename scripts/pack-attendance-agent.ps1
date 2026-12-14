@@ -39,5 +39,8 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
 Remove-Item $stage -Recurse -Force
 
+Copy-Item (Join-Path $agent 'AlmahyAttendance.exe') (Join-Path $outDir 'AlmahyAttendance.exe') -Force
 $size = [math]::Round((Get-Item $zip).Length / 1KB)
+$exeSize = [math]::Round((Get-Item (Join-Path $outDir 'AlmahyAttendance.exe')).Length / 1KB)
 Write-Host "Packed: $zip ($size KB)"
+Write-Host "Base app: $(Join-Path $outDir 'AlmahyAttendance.exe') ($exeSize KB)"

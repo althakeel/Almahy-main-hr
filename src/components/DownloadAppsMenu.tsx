@@ -89,7 +89,7 @@ export function DownloadAppsMenu() {
       const a = document.createElement('a');
       const named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
       a.href = url;
-      a.download = named?.[1] || 'AlmahyAttendance-Setup.zip';
+      a.download = named?.[1] || 'AlmahyAttendance.exe';
       a.click();
       URL.revokeObjectURL(url);
       setOpen(false);
@@ -136,7 +136,7 @@ export function DownloadAppsMenu() {
             onClick={() => void downloadConfigured()}
           >
             <strong>{mineBusy ? 'Preparing your app…' : 'Download my app'}</strong>
-            <span>Click Extract all, open the new folder, then double-click Install.bat and choose Yes. Do not open the app from inside the zip.</span>
+            <span>One file, already set up for you. Double-click it and choose Yes.</span>
           </button>
           {mineErr ? <p className="dl-menu-hint">{mineErr}</p> : null}
         </div>
@@ -200,7 +200,7 @@ export function DownloadAppsMenu() {
                   <strong>
                     {mineBusy ? 'Preparing…' : e.name} · {e.code}
                   </strong>
-                  <span>{e.mail_c || e.mail_p}</span>
+                  <span>One EXE for {e.name}. Double-click it and choose Yes.</span>
                 </button>
               ))}
           </div>

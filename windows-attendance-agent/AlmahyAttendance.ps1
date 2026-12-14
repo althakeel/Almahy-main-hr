@@ -49,6 +49,188 @@ function Write-Log([string]$Msg) {
   } catch { }
 }
 
+function Get-OwnExePath {
+  try {
+    $path = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    if ($path -and $path -like '*.exe') { return $path }
+  } catch { }
+  return $null
+}
+
+function Read-PersonalExe([string]$ExePath) {
+  $marker = [Text.Encoding]::ASCII.GetBytes('<<<ALMAHYCFG1>>>')
+  $fs = $null
+  try {
+    $fs = New-Object System.IO.FileStream(
+      $ExePath,
+      [System.IO.FileMode]::Open,
+      [System.IO.FileAccess]::Read,
+      [System.IO.FileShare]::ReadWrite
+    )
+    $len = $fs.Length
+    if ($len -lt ($marker.Length + 2)) { return $null }
+    $window = [int64]262144
+    if ($window -gt $len) { $window = $len }
+    $buf = New-Object byte[] $window
+    [void]$fs.Seek(-$window, [System.IO.SeekOrigin]::End)
+    [void]$fs.Read($buf, 0, [int]$window)
+    $at = -1
+    for ($i = $buf.Length - $marker.Length; $i -ge 0; $i--) {
+      $ok = $true
+      for ($j = 0; $j -lt $marker.Length; $j++) {
+        if ($buf[$i + $j] -ne $marker[$j]) { $ok = $false; break }
+      }
+      if ($ok) { $at = $i; break }
+    }
+    if ($at -lt 0) { return $null }
+    $jsonBytes = New-Object byte[] ($buf.Length - $at - $marker.Length)
+    [Array]::Copy($buf, $at + $marker.Length, $jsonBytes, 0, $jsonBytes.Length)
+    $json = [Text.Encoding]::UTF8.GetString($jsonBytes).Trim()
+    if (-not $json.StartsWith('{')) { return $null }
+    return @{ Json = $json; Cut = ($len - $window + $at) }
+  } catch {
+    return $null
+  } finally {
+    if ($fs) { $fs.Dispose() }
+  }
+}
+
+function Install-PersonalExe([string]$ExePath, [int64]$Cut, [string]$Json) {
+  $cfg = $Json | ConvertFrom-Json
+  function Read-Cfg([string]$Name) {
+    $prop = $cfg.PSObject.Properties[$Name]
+    if ($null -eq $prop -or $null -eq $prop.Value) { return '' }
+    return [string]$prop.Value
+  }
+  $who = Read-Cfg 'staffName'
+  $email = Read-Cfg 'email'
+  $code = Read-Cfg 'staffCode'
+  if (-not $who) { $who = $email }
+  $label = if ($code) { "$who ($code)" } else { $who }
+  if (-not $email -or $email -match 'example\.com|company\.com|staff@company') {
+    [Windows.Forms.MessageBox]::Show(
+      'This file is not set up for a staff member. On the desk, download the app for that person.',
+      'Almahy Attendance',
+      'OK',
+      'Error'
+    ) | Out-Null
+    exit 1
+  }
+  $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object Security.Principal.WindowsPrincipal($id)
+  $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  if (-not $isAdmin) {
+    try {
+      Start-Process -FilePath $ExePath -Verb RunAs -Wait | Out-Null
+    } catch {
+      [Windows.Forms.MessageBox]::Show(
+        "Choose Yes on the Windows prompt so this laptop can be set up for $label.",
+        'Almahy Attendance',
+        'OK',
+        'Information'
+      ) | Out-Null
+      exit 1
+    }
+    exit 0
+  }
+  $dest = Join-Path $env:ProgramFiles 'AlmahyAttendance'
+  try {
+    $me = $PID
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.ProcessId -ne $me -and (
+        $_.Name -eq 'AlmahyAttendance.exe' -or ($_.CommandLine -and $_.CommandLine -like '*AlmahyAttendance.ps1*')
+      )
+    } | ForEach-Object {
+      Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Milliseconds 400
+    New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    $outExe = Join-Path $dest 'AlmahyAttendance.exe'
+    $inputStream = $null
+    $outputStream = $null
+    try {
+      $inputStream = New-Object System.IO.FileStream(
+        $ExePath,
+        [System.IO.FileMode]::Open,
+        [System.IO.FileAccess]::Read,
+        [System.IO.FileShare]::ReadWrite
+      )
+      $outputStream = New-Object System.IO.FileStream(
+        $outExe,
+        [System.IO.FileMode]::Create,
+        [System.IO.FileAccess]::Write,
+        [System.IO.FileShare]::Read
+      )
+      $left = $Cut
+      $chunk = New-Object byte[] 65536
+      while ($left -gt 0) {
+        $take = 65536
+        if ($take -gt $left) { $take = [int]$left }
+        $n = $inputStream.Read($chunk, 0, $take)
+        if ($n -le 0) { break }
+        $outputStream.Write($chunk, 0, $n)
+        $left -= $n
+      }
+    } finally {
+      if ($outputStream) { $outputStream.Dispose() }
+      if ($inputStream) { $inputStream.Dispose() }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $dest 'config.json'), $Json)
+    $vbs = @(
+      'Set sh = CreateObject("WScript.Shell")',
+      'Set fso = CreateObject("Scripting.FileSystemObject")',
+      'dir = fso.GetParentFolderName(WScript.ScriptFullName)',
+      'exe = dir & "\AlmahyAttendance.exe"',
+      'sh.Run """" & exe & """", 0, False'
+    ) -join "`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $dest 'Start-Hidden.vbs'), $vbs)
+    $vbsPath = Join-Path $dest 'Start-Hidden.vbs'
+    $cmd = "wscript.exe //B //Nologo `"$vbsPath`""
+    foreach ($runKey in @(
+      'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
+      'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    )) {
+      New-Item -Path $runKey -Force | Out-Null
+      Set-ItemProperty -Path $runKey -Name 'AlmahyAttendance' -Value $cmd
+    }
+    try {
+      Unregister-ScheduledTask -TaskName 'AlmahyAttendance' -Confirm:$false -ErrorAction SilentlyContinue
+      $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$vbsPath`"" -WorkingDirectory $dest
+      $atLogon = New-ScheduledTaskTrigger -AtLogOn
+      $watch = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration ([TimeSpan]::MaxValue)
+      $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden
+      $taskPrincipal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
+      Register-ScheduledTask -TaskName 'AlmahyAttendance' -Action $action -Trigger @($atLogon, $watch) -Principal $taskPrincipal -Settings $settings -Force | Out-Null
+    } catch {
+      Write-Log "Scheduled task was not created: $_"
+    }
+    Start-Process -FilePath 'wscript.exe' -ArgumentList "//B //Nologo `"$vbsPath`"" -WorkingDirectory $dest -WindowStyle Hidden
+    [Windows.Forms.MessageBox]::Show(
+      "This laptop is set up for $label.`n`nIt stays hidden. Opening the laptop signs $who in. Locking or closing it signs them out.",
+      'Almahy Attendance',
+      'OK',
+      'Information'
+    ) | Out-Null
+    exit 0
+  } catch {
+    [Windows.Forms.MessageBox]::Show(
+      "The app for $label did not install.`n`n$_",
+      'Almahy Attendance',
+      'OK',
+      'Error'
+    ) | Out-Null
+    exit 1
+  }
+}
+
+$ownExe = Get-OwnExePath
+if ($ownExe) {
+  $personal = Read-PersonalExe $ownExe
+  if ($personal) {
+    Install-PersonalExe $ownExe ([int64]$personal.Cut) ([string]$personal.Json)
+  }
+}
+
 # Firestore JSON often omits a field. StrictMode throws if that property is read directly.
 function Get-Prop($Obj, [string]$Name) {
   if ($null -eq $Obj -or [string]::IsNullOrEmpty($Name)) { return $null }

@@ -4,7 +4,7 @@ import { randomInt } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getAdminAuth, setEmployeePassword } from '../../../lib/adminAuth';
 import { sendDeskMail } from '../../../lib/sendDeskMail';
-import { replaceZipText } from '../../../lib/zipReplace';
+const CONFIG_MARKER = Buffer.from('<<<ALMAHYCFG1>>>');
 
 function appPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -115,7 +115,7 @@ export async function POST(req: Request) {
         subject: 'Your Almahy attendance app password',
         text: [
           `This attendance app is for ${staffName || email}${staffCode ? ` (${staffCode})` : ''}.`,
-          'The same password is inside the downloaded config.',
+          'The same password is inside the downloaded app.',
           '',
           staffCode ? `Staff ID: ${staffCode}` : '',
           `Email: ${email}`,
@@ -169,16 +169,21 @@ export async function POST(req: Request) {
       autoCheckOutAt: dutyEnd,
       timezone: 'Asia/Dubai',
     };
-    const zipPath = path.join(process.cwd(), 'public', 'downloads', 'AlmahyAttendance-Setup.zip');
-    if (!fs.existsSync(zipPath)) {
-      return NextResponse.json({ ok: false, error: 'The attendance installer is not on this site yet.' }, { status: 500 });
+    const exePath = path.join(process.cwd(), 'public', 'downloads', 'AlmahyAttendance.exe');
+    if (!fs.existsSync(exePath)) {
+      return NextResponse.json({ ok: false, error: 'The attendance app is not on this site yet.' }, { status: 500 });
     }
-    const packed = replaceZipText(fs.readFileSync(zipPath), 'config.json', `${JSON.stringify(config, null, 2)}\n`);
+    const packed = Buffer.concat([
+      fs.readFileSync(exePath),
+      CONFIG_MARKER,
+      Buffer.from(JSON.stringify(config), 'utf8'),
+    ]);
+    const fileName = `AlmahyAttendance-${staffCode || 'Setup'}.exe`;
     return new NextResponse(new Uint8Array(packed), {
       status: 200,
       headers: {
-        'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="AlmahyAttendance-${staffCode || 'Setup'}.zip"`,
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${fileName}"`,
         'Cache-Control': 'no-store',
       },
     });
