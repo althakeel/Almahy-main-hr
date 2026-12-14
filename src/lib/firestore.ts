@@ -738,7 +738,12 @@ export async function listAllStaffRequests(): Promise<
         for (const r of reqs.docs) {
           const req = { id: r.id, ...(r.data() as StaffRequest) };
           const staffCancelled = req.status === 'Cancelled' && (req.hrNote || '').includes('Employee cancelled');
-          if (req.status === 'Submitted' || req.status === 'In review' || staffCancelled) {
+          if (
+            req.status === 'Submitted' ||
+            req.status === 'In review' ||
+            req.status === 'Rejected' ||
+            staffCancelled
+          ) {
             const named = req.empName && !req.empName.includes('@') ? req.empName : '';
             const profileName = profile.displayName && !profile.displayName.includes('@') ? profile.displayName : '';
             rows.push({

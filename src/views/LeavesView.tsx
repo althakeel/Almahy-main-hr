@@ -81,6 +81,7 @@ export function LeavesView({
   const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [savedStamp, setSavedStamp] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [listNote, setListNote] = useState<string | null>(null);
   const [highlightReqId, setHighlightReqId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -119,7 +120,35 @@ export function LeavesView({
 
   const rows = useMemo(() => {
     const qq = q.toLowerCase();
-    return leaves
+    const declinedOnly: Leave[] = [];
+    for (const s of staffReqs) {
+      if (s.req.status !== 'Rejected' || !s.req.id) continue;
+      const fromReq = `portal/${s.uid}/req/${s.req.id}`;
+      const already = leaves.some(
+        (l) =>
+          l.fromReq === fromReq ||
+          (!!s.req.leaveRef && (l.ref === s.req.leaveRef || l.id === s.req.leaveRef)) ||
+          (l.status === 'Rejected' &&
+            l.empName === s.empName &&
+            l.start === s.req.start &&
+            l.end === s.req.end),
+      );
+      if (already) continue;
+      declinedOnly.push({
+        ref: s.req.leaveRef || `REQ-${s.req.id.slice(0, 6).toUpperCase()}`,
+        emp: s.empId || '',
+        empName: s.empName,
+        type: (s.req.type || 'Annual Leave') as Leave['type'],
+        status: 'Rejected',
+        start: s.req.start,
+        end: s.req.end,
+        days: s.req.days,
+        reason: s.req.reason,
+        fromReq,
+        countMode: config.leaveCount,
+      });
+    }
+    return [...leaves, ...declinedOnly]
       .filter((l) => !status || l.status === status)
       .filter((l) => !year || l.start?.startsWith(year))
       .filter((l) => {
@@ -127,7 +156,27 @@ export function LeavesView({
         return [l.empName, l.cover, l.coverName, l.ref].join(' ').toLowerCase().includes(qq);
       })
       .sort((a, b) => (a.start < b.start ? 1 : -1));
-  }, [leaves, q, status, year]);
+  }, [leaves, staffReqs, config.leaveCount, q, status, year]);
+
+  const declinedOutsideYear = useMemo(() => {
+    const counts = new Map<string, number>();
+    const seen = new Set<string>();
+    const add = (start?: string, end?: string, name?: string) => {
+      if (!start || (year && start.startsWith(year))) return;
+      const y = start.slice(0, 4);
+      const key = `${y}|${name || ''}|${start}|${end || ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      counts.set(y, (counts.get(y) || 0) + 1);
+    };
+    for (const l of leaves) {
+      if (l.status === 'Rejected') add(l.start, l.end, l.empName);
+    }
+    for (const s of staffReqs) {
+      if (s.req.status === 'Rejected') add(s.req.start, s.req.end, s.empName);
+    }
+    return counts;
+  }, [leaves, staffReqs, year]);
 
   const recalc = (l: Leave): Leave => {
     const mode = (l.countMode as typeof config.leaveCount) || config.leaveCount;
@@ -352,7 +401,69 @@ export function LeavesView({
           ? 'Declined.'
           : `Saved. ${leaveStageLabel(nextStage)}.`
     );
-    if (statusOverride === 'Cancelled' || statusOverride === 'Rejected') setEditing(null);
+    if (statusOverride === 'Cancelled' || statusOverride === 'Rejected') {
+      const startYear = l.start?.slice(0, 4);
+      if (startYear) setYear(startYear);
+      setStatus('');
+      setListNote(
+        statusOverride === 'Rejected'
+          ? `Declined. ${l.empName || 'This leave'} is in the ${startYear || 'leave'} list.`
+          : null,
+      );
+      setEditing(null);
+    }
+  };
+
+  const declineStaffRequest = async (s: (typeof staffReqs)[number]) => {
+    if (!user || !s.req.id) return;
+    setErr(null);
+    setListNote(null);
+    const emp = employees.find((e) => e.uid === s.uid || e.code === s.empId);
+    const fromReq = `portal/${s.uid}/req/${s.req.id}`;
+    const existing = leaves.find(
+      (l) =>
+        l.fromReq === fromReq ||
+        (!!s.req.leaveRef && (l.ref === s.req.leaveRef || l.id === s.req.leaveRef)),
+    );
+    const l: Leave = {
+      ref: existing?.ref || makeLeaveRef(),
+      emp: emp?.code || s.empId || existing?.emp || '',
+      empName: emp?.name || s.empName,
+      type: (s.req.type || 'Annual Leave') as Leave['type'],
+      status: 'Rejected',
+      start: s.req.start,
+      end: s.req.end,
+      days: s.req.days || existing?.days || 0,
+      countMode: existing?.countMode || config.leaveCount,
+      reason: s.req.reason || existing?.reason || '',
+      fromReq,
+      createdAt: existing?.createdAt || s.req.createdAt || nowISO(),
+      createdBy: existing?.createdBy || user.uid,
+      decidedAt: nowISO(),
+      decidedBy: user.uid,
+    };
+    if (existing?.id) l.id = existing.id;
+    if (s.req.dest) l.dest = s.req.dest;
+    if (s.req.contact) l.contact = s.req.contact;
+    if (s.req.handover) l.handover = s.req.handover;
+    if (s.req.cover) l.coverName = s.req.cover;
+    try {
+      await saveLeave(l, user.uid, existing || null);
+      await updateStaffRequest(s.uid, s.req.id, {
+        status: 'Rejected',
+        decidedAt: nowISO(),
+        leaveRef: l.ref,
+      });
+      await refreshStaffReqs();
+      const startYear = (l.start || '').slice(0, 4);
+      if (startYear) setYear(startYear);
+      setStatus('');
+      setQ('');
+      setListNote(`Declined. ${l.empName} is in the ${startYear || 'leave'} list.`);
+    } catch (e) {
+      setListNote(null);
+      setErr(e instanceof Error ? e.message : 'Could not decline this request');
+    }
   };
 
   const bal = editing
@@ -617,10 +728,7 @@ export function LeavesView({
                     type="button"
                     className="btn danger"
                     onClick={() => {
-                      void updateStaffRequest(s.uid, s.req.id!, {
-                        status: 'Rejected',
-                        decidedAt: nowISO(),
-                      }).then(refreshStaffReqs);
+                      void declineStaffRequest(s);
                     }}
                   >
                     Decline
@@ -631,12 +739,32 @@ export function LeavesView({
         </div>
       )}
 
+      {listNote && <p className="ok">{listNote}</p>}
+      {!listNote && err && !editing && <p className="err">{err}</p>}
+      {[...declinedOutsideYear.entries()].map(([y, count]) => (
+        <p key={y} className="muted">
+          {count} declined leave{count === 1 ? '' : 's'} {count === 1 ? 'is' : 'are'} in {y}.{' '}
+          <button
+            type="button"
+            className="linkish"
+            onClick={() => {
+              setYear(y);
+              setStatus('');
+            }}
+          >
+            Show {y}
+          </button>
+        </p>
+      ))}
+
       <div className="toolbar">
         <input placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 220 }} />
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
           {['Requested', 'Approved', 'Rejected', 'Cancelled'].map((s) => (
-            <option key={s}>{s}</option>
+            <option key={s} value={s}>
+              {s === 'Rejected' ? 'Declined' : s}
+            </option>
           ))}
         </select>
         <input style={{ maxWidth: 100 }} value={year} onChange={(e) => setYear(e.target.value)} aria-label="Year" />
@@ -691,7 +819,7 @@ export function LeavesView({
                 <td>{l.days}</td>
                 <td>{l.coverName || l.cover}</td>
                 <td>
-                  <span className="pill pill-grey">{l.status}</span>
+                  <span className="pill pill-grey">{l.status === 'Rejected' ? 'Declined' : l.status}</span>
                   {l.returned && <span className="pill pill-green" style={{ marginLeft: 4 }}>Back</span>}
                 </td>
                 {(isOwner || canEditHr) && (
