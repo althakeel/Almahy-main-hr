@@ -13,7 +13,6 @@ import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO } from '../lib/dates';
 import { BrandLogo } from '../components/BrandLogo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 import { FieldSelect } from '../components/FieldSelect';
 import { PinCode } from '../components/PinCode';
 import { LastLoginGate } from '../components/LastLoginGate';
@@ -297,7 +296,6 @@ export function AttendWebView() {
           </>
             )}
           </LastLoginGate>
-          <InstallAttendanceApp manifest="attend" button="Install web app" />
         </div>
       </div>
     );
@@ -405,8 +403,6 @@ export function AttendWebView() {
 
         {punchMsg ? <p className="ok">{punchMsg}</p> : null}
         {punchErr ? <p className="err">{punchErr}</p> : null}
-
-        <InstallAttendanceApp manifest="attend" button="Install web app" />
 
         <div className="attend-web-foot row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <a className="btn" href="/#portal">

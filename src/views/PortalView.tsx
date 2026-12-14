@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { EmployeePicker } from '../components/EmployeePicker';
-import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 import {
   listenAttMonth,
   listenPortal,
@@ -491,20 +490,6 @@ export function PortalView() {
           {photoOk ? <p style={{ color: '#1f6b5c', margin: '0.35rem 0 0' }}>{photoOk}</p> : null}
         </div>
       </div>}
-
-      <div className="panel stack">
-        <h3 style={{ margin: 0 }}>Install web app</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          Put this desk on your phone home screen or computer. It opens like an app and uses the same sign-in.
-        </p>
-        <InstallAttendanceApp
-          manifest="portal"
-          button="Install web app"
-          installedText="Staff desk is installed. It opens in the browser, the same as this page."
-          guide="Opens /#portal in the browser, the same as the website. On iPhone, tap Share, then Add to Home Screen."
-          missing="In Chrome or Edge, use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen."
-        />
-      </div>
 
       <div className="portal-desk-tabs" role="tablist" aria-label="Staff requests">
         <button
