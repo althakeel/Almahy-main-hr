@@ -500,8 +500,8 @@ export function PortalView() {
         <InstallAttendanceApp
           manifest="portal"
           button="Install web app"
-          installedText="Staff desk is installed. Open it from your home screen or desktop."
-          guide="Installs the staff desk at /#portal. On iPhone, tap Share, then Add to Home Screen."
+          installedText="Staff desk is installed. It opens in the browser, the same as this page."
+          guide="Opens /#portal in the browser, the same as the website. On iPhone, tap Share, then Add to Home Screen."
           missing="In Chrome or Edge, use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen."
         />
       </div>

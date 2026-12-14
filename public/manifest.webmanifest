@@ -5,7 +5,7 @@
   "description": "HR staff register, visas, leave and attendance",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#fff8f0",
   "theme_color": "#fff8f0",
   "icons": [
