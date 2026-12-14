@@ -6,7 +6,6 @@
   "start_url": "/attend",
   "scope": "/attend",
   "display": "standalone",
-  "display_override": ["browser"],
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [

@@ -38,8 +38,8 @@ export function ensureWebAppManifest(which: keyof typeof MANIFESTS): boolean {
 
 export function InstallAttendanceApp({
   button = 'Install attendance app',
-  installedText = 'Installed. It opens in the browser, the same as this page.',
-  guide = 'Opens in the browser like the normal website. Chrome also shows an install icon in the address bar.',
+  installedText = 'Installed. Open it from your home screen, Start menu, or desktop.',
+  guide = 'Adds this page as its own app. Chrome also shows an install icon in the address bar.',
   missing = 'In Chrome or Edge, use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen.',
   manifest,
 }: {

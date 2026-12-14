@@ -1,8 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { ensureWebAppManifest } from './InstallAttendanceApp';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
+
+type InstallPrompt = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+};
 
 export function DownloadAppsMenu() {
   const { user, role } = useAuth();
@@ -11,7 +17,30 @@ export function DownloadAppsMenu() {
   const [open, setOpen] = useState(false);
   const [mineBusy, setMineBusy] = useState(false);
   const [mineErr, setMineErr] = useState<string | null>(null);
+  const [installEvt, setInstallEvt] = useState<InstallPrompt | null>(null);
+  const [installed, setInstalled] = useState(false);
+  const [installHint, setInstallHint] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('sw register', e));
+    }
+    if (window.matchMedia('(display-mode: standalone)').matches) setInstalled(true);
+    const queued = (window as Window & { __almahyInstall?: InstallPrompt }).__almahyInstall;
+    if (queued) setInstallEvt(queued);
+    const onPrompt = (e: Event) => setInstallEvt(e as InstallPrompt);
+    const onInstalled = () => {
+      setInstalled(true);
+      setInstallEvt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -71,6 +100,20 @@ export function DownloadAppsMenu() {
     }
   };
 
+  const installWebApp = async () => {
+    if (installed) return;
+    if (staffOnly && !ensureWebAppManifest('portal')) return;
+    if (!installEvt) {
+      setInstallHint('Use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen.');
+      return;
+    }
+    await installEvt.prompt();
+    const choice = await installEvt.userChoice;
+    if (choice.outcome === 'accepted') setInstalled(true);
+    setInstallEvt(null);
+    setOpen(false);
+  };
+
   return (
     <div className="dl-menu" ref={wrapRef}>
       <button
@@ -84,6 +127,19 @@ export function DownloadAppsMenu() {
       </button>
       {open && staffOnly && (
         <div className="dl-menu-pop" role="menu">
+          <div className="dl-menu-head">Web app</div>
+          {installed ? (
+            <div className="dl-menu-item dl-menu-item--static">
+              <strong>Web app installed</strong>
+              <span>Open it from your home screen, Start menu, or desktop.</span>
+            </div>
+          ) : (
+            <button type="button" role="menuitem" className="dl-menu-item" onClick={() => void installWebApp()}>
+              <strong>Install web app</strong>
+              <span>Adds this desk as its own app. Sign in with your email and password.</span>
+            </button>
+          )}
+          {installHint ? <p className="dl-menu-hint">{installHint}</p> : null}
           <button
             type="button"
             role="menuitem"
@@ -99,6 +155,19 @@ export function DownloadAppsMenu() {
       )}
       {open && !staffOnly && (
         <div className="dl-menu-pop" role="menu">
+          <div className="dl-menu-head">Web app</div>
+          {installed ? (
+            <div className="dl-menu-item dl-menu-item--static">
+              <strong>Web app installed</strong>
+              <span>Open Almahy Desk from the Start menu or desktop.</span>
+            </div>
+          ) : (
+            <button type="button" role="menuitem" className="dl-menu-item" onClick={() => void installWebApp()}>
+              <strong>Install web app</strong>
+              <span>Adds the desk as its own app. HR and staff sign in with Google or with email and password.</span>
+            </button>
+          )}
+          {installHint ? <p className="dl-menu-hint">{installHint}</p> : null}
           <a
             role="menuitem"
             className="dl-menu-item"

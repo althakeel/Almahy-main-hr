@@ -11,6 +11,11 @@ export const metadata: Metadata = {
     ],
     apple: '/icon-192.png',
   },
+  appleWebApp: {
+    capable: true,
+    title: 'Almahy Attendance',
+    statusBarStyle: 'default',
+  },
 };
 
 export const viewport: Viewport = {
