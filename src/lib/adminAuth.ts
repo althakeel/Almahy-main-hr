@@ -1,8 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Password for a staff login that does not have one yet. Existing passwords are left as they are. */
+export const NEW_STAFF_PASSWORD = '!A123456';
+
 type AdminAuth = {
-  getUserByEmail: (email: string) => Promise<{ uid: string }>;
+  getUserByEmail: (email: string) => Promise<{
+    uid: string;
+    providerData?: { providerId?: string }[];
+  }>;
   updateUser: (uid: string, props: { password: string }) => Promise<unknown>;
   createUser: (props: {
     email: string;
@@ -198,12 +204,17 @@ export async function grantEmployeeAccess(uid: string, email: string, name?: str
   }
 }
 
-/** Create or update Firebase Auth email/password for a staff mailbox. */
+/** Create or update Firebase Auth email/password for a staff mailbox.
+ *  onlyIfMissing: keep a password that is already set. A Google-only login gets this password added and keeps Google.
+ */
 export async function setEmployeePassword(
   email: string,
   password: string,
   name?: string,
-): Promise<{ ok: true; created: boolean; uid: string } | { ok: false; error: string }> {
+  opts?: { onlyIfMissing?: boolean },
+): Promise<
+  { ok: true; created: boolean; uid: string; passwordSet: boolean } | { ok: false; error: string }
+> {
   const clean = email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
     return { ok: false, error: 'Invalid email' };
@@ -233,9 +244,14 @@ export async function setEmployeePassword(
   try {
     try {
       const existing = await auth.getUserByEmail(clean);
+      const hasPassword = (existing.providerData || []).some((p) => p.providerId === 'password');
+      if (opts?.onlyIfMissing && hasPassword) {
+        await grantEmployeeAccess(existing.uid, clean, name);
+        return { ok: true, created: false, uid: existing.uid, passwordSet: false };
+      }
       await auth.updateUser(existing.uid, { password });
       await grantEmployeeAccess(existing.uid, clean, name);
-      return { ok: true, created: false, uid: existing.uid };
+      return { ok: true, created: false, uid: existing.uid, passwordSet: true };
     } catch (e) {
       const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: string }).code) : '';
       if (code !== 'auth/user-not-found') {
@@ -249,7 +265,7 @@ export async function setEmployeePassword(
       displayName: name || undefined,
     });
     await grantEmployeeAccess(created.uid, clean, name);
-    return { ok: true, created: true, uid: created.uid };
+    return { ok: true, created: true, uid: created.uid, passwordSet: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not set password' };
   }

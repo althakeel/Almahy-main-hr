@@ -1,15 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomInt } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getAdminAuth, setEmployeePassword } from '../../../lib/adminAuth';
+import { getAdminAuth, NEW_STAFF_PASSWORD, setEmployeePassword } from '../../../lib/adminAuth';
 import { sendDeskMail } from '../../../lib/sendDeskMail';
 const CONFIG_MARKER = Buffer.from('<<<ALMAHYCFG1>>>');
-
-function appPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  return Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('');
-}
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -106,10 +100,11 @@ export async function POST(req: Request) {
       }
     }
     let password = '';
-    const made = appPassword();
-    const saved = await setEmployeePassword(email, made);
-    if (saved.ok) {
-      password = made;
+    const saved = await setEmployeePassword(email, NEW_STAFF_PASSWORD, staffName || undefined, {
+      onlyIfMissing: true,
+    });
+    if (saved.ok && saved.passwordSet) {
+      password = NEW_STAFF_PASSWORD;
       await sendDeskMail({
         to: email,
         subject: 'Your Almahy attendance app password',
@@ -128,7 +123,7 @@ export async function POST(req: Request) {
 <p><a href="https://office.almahy.com">Open the desk</a></p>`,
       });
     }
-    if (empCode && !password) {
+    if (empCode && !saved.ok) {
       return NextResponse.json(
         { ok: false, error: `Could not create ${staffName || email}'s app password.` },
         { status: 500 },

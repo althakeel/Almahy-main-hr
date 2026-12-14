@@ -103,7 +103,6 @@ export function InviteStaffPanel() {
   const [picked, setPicked] = useState<string[]>([]);
   const [role, setRole] = useState<InviteRole>('employee');
   const [empCode, setEmpCode] = useState('');
-  const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
@@ -251,7 +250,6 @@ export function InviteStaffPanel() {
               empName: emp?.name || person.name,
               invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
               appUrl: origin,
-              password: one ? password.trim() || undefined : undefined,
               empCode: emp?.code,
               pin: one ? sharedPin || undefined : undefined,
             });
@@ -280,8 +278,8 @@ export function InviteStaffPanel() {
       if (sent.length && !failed.length) {
         setNote(
           sent.length === 1
-            ? `Invitation emailed to ${sent[0]}.`
-            : `Invitations emailed to ${sent.length} people.`,
+            ? `Invitation emailed to ${sent[0]}. Sign in with that email and !A123456 if they did not already have a password.`
+            : `Invitations emailed to ${sent.length} people. New logins use !A123456. Existing passwords were left as they are.`,
         );
         setErr(null);
         setLastGmail(null);
@@ -296,8 +294,7 @@ export function InviteStaffPanel() {
       }
       setPicked([]);
       setQuery('');
-      setEmpCode('');
-      setPassword('');
+        setEmpCode('');
       setPin('');
       setRole('employee');
     } finally {
@@ -333,9 +330,9 @@ export function InviteStaffPanel() {
     <div className="panel stack">
       <h3>Admin invite</h3>
       <p className="muted">
-        Send an admin invite by email. Saved in Firebase and emailed in the background from{' '}
-        <strong>promotion@almahy.com</strong>. Staff create their login with that same email, then get
-        the role from this invite.
+        Send an invitation from <strong>promotion@almahy.com</strong>. A new person can sign in with
+        their email and the password <strong>!A123456</strong>. Someone who already has a password keeps
+        it, and Google sign-in stays as it is.
       </p>
       <label>
         Search staff
@@ -433,17 +430,6 @@ export function InviteStaffPanel() {
           </label>
         )}
         <label>
-          Password (optional)
-          <input
-            type="text"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Leave blank → they create their own"
-            disabled={busy || selected.length > 1}
-            autoComplete="off"
-          />
-        </label>
-        <label>
           4-digit code (optional)
           <input
             inputMode="numeric"
@@ -458,7 +444,8 @@ export function InviteStaffPanel() {
       </div>
       <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
         Search, tick one or more people, then invite them. Each selected person is linked to their own
-        staff record and emailed. A password or 4-digit code is only set when you invite one person.
+        staff record and emailed. On the login page choose email, enter their email, and use !A123456
+        when this invite created the login.
       </p>
       {err && (
         <div className="error-box" role="alert">

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
-import { randomInt } from 'node:crypto';
-import { setEmployeePassword } from '../../../lib/adminAuth';
+import { NEW_STAFF_PASSWORD, setEmployeePassword } from '../../../lib/adminAuth';
 import { saveStaffPin } from '../../../lib/staffLogin';
 
 export const runtime = 'nodejs';
@@ -39,7 +38,7 @@ function buildMessage(body: Body & { password?: string; pin?: string; empCode?: 
     `• Google — use this email (${body.email})`,
     body.password
       ? `• Email & password — Email: ${body.email}  Password: ${body.password}`
-      : `• Email & password — create an account on the login page with this same email`,
+      : `• Email & password — this email already has a password, so it was left as it is`,
     body.pin && body.empCode
       ? `• Staff ID & 4-digit code — ID: ${body.empCode}  Code: ${body.pin}`
       : '',
@@ -184,7 +183,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'Invalid email' }, { status: 400 });
     }
 
-    const password = (body.password || '').trim();
     const pin = (body.pin || '').trim();
     const empCode = (body.empCode || '').trim();
     if (pin && !/^\d{4}$/.test(pin)) {
@@ -196,38 +194,33 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
+    const password = NEW_STAFF_PASSWORD;
+    let mailedPassword = '';
     let accountNote: string | undefined;
-    if (password) {
-      if (password.length < 6) {
+    const adminSet = await setEmployeePassword(email, password, body.empName, { onlyIfMissing: true });
+    if (adminSet.ok) {
+      if (adminSet.passwordSet) {
+        mailedPassword = password;
+        accountNote = adminSet.created
+          ? 'New login created. Sign in with this email and the invited password.'
+          : 'Password added. Their existing Google sign-in still works.';
+      } else {
+        accountNote = 'This email already has a password. It was not changed.';
+      }
+    } else {
+      const created = await createFirebaseEmailUser(email, password);
+      if (!created.ok) {
         return NextResponse.json(
-          { ok: false, error: 'Password must be at least 6 characters' },
+          { ok: false, error: `Could not create login: ${created.error}` },
           { status: 400 },
         );
       }
-      const adminSet = await setEmployeePassword(email, password, body.empName);
-      if (adminSet.ok) {
-        accountNote = adminSet.created
-          ? 'Email/password account created.'
-          : 'Existing account password was reset.';
+      if (created.uid === 'existing') {
+        accountNote = `This email already has access. Password was not changed (${adminSet.error}).`;
       } else {
-        const created = await createFirebaseEmailUser(email, password);
-        if (!created.ok) {
-          return NextResponse.json(
-            { ok: false, error: `Could not create login: ${created.error}` },
-            { status: 400 },
-          );
-        }
-        accountNote =
-          created.uid === 'existing'
-            ? `Account already existed — password not changed (${adminSet.error}). Use Staff access → Reset password, or add FIREBASE_SERVICE_ACCOUNT_JSON.`
-            : 'Email/password account created.';
+        mailedPassword = password;
+        accountNote = 'New login created. Sign in with this email and the invited password.';
       }
-    }
-
-    if (pin && !password) {
-      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-      const hidden = Array.from({ length: 10 }, () => alphabet[randomInt(alphabet.length)]).join('');
-      await setEmployeePassword(email, hidden, body.empName);
     }
 
     if (pin) {
@@ -241,7 +234,7 @@ export async function POST(req: Request) {
     const { subject, text, appUrl } = buildMessage({
       ...body,
       email,
-      password: password || undefined,
+      password: mailedPassword || undefined,
       pin: pin || undefined,
       empCode: empCode || undefined,
     });
@@ -250,7 +243,7 @@ export async function POST(req: Request) {
       body.role === 'employee'
         ? 'You will only see your own portal — leave, balance, and check-in/out.'
         : 'You can manage the register, leave and attendance. Settings stay Owner-only.';
-    const credBlock = password
+    const credBlock = mailedPassword
       ? `<tr><td style="padding:0 36px 24px">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f2ea;border:1px solid #e2d6c4;border-radius:10px">
             <tr><td style="padding:16px 18px;font-family:Montserrat,Segoe UI,Arial,sans-serif;font-size:14px;color:#160a0a;line-height:1.6">
@@ -265,7 +258,7 @@ export async function POST(req: Request) {
           ${
             pin && empCode
               ? `<strong>Staff ID</strong> ${escapeHtml(empCode)}<br/><strong>4-digit code</strong> ${escapeHtml(pin)}<br/>On the login page choose <strong>ID</strong>, then the 4-digit code.`
-              : `No password set yet — on the login page choose <strong>Create account</strong> with <strong>${escapeHtml(email)}</strong>.`
+              : `This email already has a desk password, so it was left as it is. Sign in with that password, or with Google.`
           }
         </td></tr>`;
 
