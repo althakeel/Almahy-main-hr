@@ -7,16 +7,47 @@ type InstallPrompt = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 };
 
+const MANIFESTS = {
+  attend: '/manifest-attend.webmanifest',
+  portal: '/manifest-portal.webmanifest',
+} as const;
+
+/** Point this page at the attendance or portal web app, then reload once so the browser can install it. */
+export function ensureWebAppManifest(which: keyof typeof MANIFESTS): boolean {
+  const href = MANIFESTS[which];
+  const links = document.querySelectorAll<HTMLLinkElement>('link[rel="manifest"]');
+  const current = links[0]?.getAttribute('href') || '';
+  if (current.includes(href)) return true;
+  if (links.length) {
+    links.forEach((link) => link.setAttribute('href', href));
+  } else {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = href;
+    document.head.appendChild(link);
+  }
+  const key = 'almahy-webapp-manifest';
+  if (sessionStorage.getItem(key) !== href) {
+    sessionStorage.setItem(key, href);
+    if (which === 'portal' && location.hash !== '#portal') location.hash = 'portal';
+    location.reload();
+    return false;
+  }
+  return true;
+}
+
 export function InstallAttendanceApp({
   button = 'Install attendance app',
   installedText = 'Attendance app is installed. Open it from Chrome or your desktop.',
   guide = 'Chrome also shows an install icon in the address bar for this page.',
-  missing = 'In Chrome, use the install icon in the address bar, or open the menu and choose Install page as app.',
+  missing = 'In Chrome or Edge, use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen.',
+  manifest,
 }: {
   button?: string;
   installedText?: string;
   guide?: string;
   missing?: string;
+  manifest?: 'attend' | 'portal';
 } = {}) {
   const [installEvt, setInstallEvt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
@@ -31,7 +62,10 @@ export function InstallAttendanceApp({
       (navigator as Navigator & { standalone?: boolean }).standalone === true;
     if (standalone) setInstalled(true);
 
+    const queued = (window as Window & { __almahyInstall?: InstallPrompt }).__almahyInstall;
+    if (queued) setInstallEvt(queued);
     const onPrompt = (e: Event) => {
+      (window as Window & { __almahyInstall?: InstallPrompt }).__almahyInstall = e as InstallPrompt;
       setInstallEvt(e as InstallPrompt);
     };
     const onInstalled = () => {
@@ -48,6 +82,7 @@ export function InstallAttendanceApp({
 
   const install = async () => {
     if (installed) return;
+    if (manifest && !ensureWebAppManifest(manifest)) return;
     if (!installEvt) {
       setHint(missing);
       return;

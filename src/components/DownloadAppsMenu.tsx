@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { ensureWebAppManifest } from './InstallAttendanceApp';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 
@@ -102,6 +103,7 @@ export function DownloadAppsMenu() {
 
   const installWebApp = async () => {
     if (installed) return;
+    if (staffOnly && !ensureWebAppManifest('portal')) return;
     if (!installEvt) {
       setInstallHint(
         'In Chrome or Edge, open the browser menu and choose Install Almahy Desk, or use the install icon in the address bar.',

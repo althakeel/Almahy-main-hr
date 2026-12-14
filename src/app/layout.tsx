@@ -31,6 +31,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700;800&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap"
           rel="stylesheet"
         />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){var href='/manifest.webmanifest';if(location.pathname.indexOf('/attend')===0)href='/manifest-attend.webmanifest';else if(location.hash==='#portal')href='/manifest-portal.webmanifest';var links=document.querySelectorAll('link[rel="manifest"]');if(!links.length){var l=document.createElement('link');l.rel='manifest';l.href=href;document.head.appendChild(l);}else{for(var i=0;i<links.length;i++)links[i].href=href;}window.addEventListener('beforeinstallprompt',function(e){window.__almahyInstall=e;});})();`,
+          }}
+        />
       </head>
       <body>{children}</body>
     </html>

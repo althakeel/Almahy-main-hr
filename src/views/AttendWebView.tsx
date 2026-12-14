@@ -297,7 +297,7 @@ export function AttendWebView() {
           </>
             )}
           </LastLoginGate>
-          <InstallAttendanceApp />
+          <InstallAttendanceApp manifest="attend" button="Install web app" />
         </div>
       </div>
     );
@@ -406,7 +406,7 @@ export function AttendWebView() {
         {punchMsg ? <p className="ok">{punchMsg}</p> : null}
         {punchErr ? <p className="err">{punchErr}</p> : null}
 
-        <InstallAttendanceApp />
+        <InstallAttendanceApp manifest="attend" button="Install web app" />
 
         <div className="attend-web-foot row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <a className="btn" href="/#portal">

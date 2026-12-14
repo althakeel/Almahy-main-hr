@@ -498,10 +498,11 @@ export function PortalView() {
           Put this desk on your phone home screen or computer. It opens like an app and uses the same sign-in.
         </p>
         <InstallAttendanceApp
+          manifest="portal"
           button="Install web app"
-          installedText="This desk is installed. Open Almahy Desk from your home screen or desktop."
-          guide="In Chrome or Edge, use the install icon in the address bar, or the browser menu, and choose Install Almahy Desk."
-          missing="In Chrome or Edge, open the browser menu and choose Install Almahy Desk, or use the install icon in the address bar."
+          installedText="Staff desk is installed. Open it from your home screen or desktop."
+          guide="Installs the staff desk at /#portal. On iPhone, tap Share, then Add to Home Screen."
+          missing="In Chrome or Edge, use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen."
         />
       </div>
 
