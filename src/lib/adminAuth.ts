@@ -110,11 +110,11 @@ export async function grantStaffAccessByEmail(
     const data = row.data();
     const emails = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
     if (!emails.includes(clean)) continue;
-    if (data.uid && data.uid !== uid) continue;
-    linked = row.ref;
     staffName = staffName || String(data.name || '');
     code = code || row.id;
     if (!role) role = 'employee';
+    if (data.uid && data.uid !== uid) break;
+    linked = row.ref;
     break;
   }
 

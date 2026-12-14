@@ -25,7 +25,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { DownloadAppsMenu } from './components/DownloadAppsMenu';
 import { buildAlerts } from './lib/visa';
 import { todayISO } from './lib/dates';
-import { claimInviteForEmail } from './lib/firestore';
+import { claimInviteForEmail, getUserProfile } from './lib/firestore';
 import { loadSavedLogin, rememberLastLogin, type LastLogin } from './lib/savedLogin';
 import { LastLoginGate } from './components/LastLoginGate';
 
@@ -706,10 +706,16 @@ function NoAccessScreen({
     setBusy(true);
     setMsg('Checking for an invitation…');
     try {
+      const saved = await getUserProfile(uid);
+      if (saved?.role && saved.role !== 'none') {
+        onClaimed();
+        setMsg(`Opening the desk as ${saved.role}…`);
+        return;
+      }
       const claimed = await claimInviteForEmail(email, uid);
+      onClaimed();
       if (claimed && claimed.role !== 'none') {
         setMsg(`Access granted as ${claimed.role}. Opening desk…`);
-        onClaimed();
         return;
       }
       setMsg(

@@ -70,6 +70,7 @@ export async function ensureUserSkeleton(
   if (snap.exists()) {
     const data = snap.data() as UserProfile;
     const patch: Record<string, unknown> = {
+      uid,
       seenAt: nowISO(),
       displayName,
       photoURL: photoURL || data.photoURL || '',
@@ -79,8 +80,13 @@ export async function ensureUserSkeleton(
       patch.role = 'owner';
       patch.updatedAt = nowISO();
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await updateDoc(ref, patch as any);
+    // A failed touch must not throw away a role that is already saved.
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await updateDoc(ref, patch as any);
+    } catch (e) {
+      console.warn('profile touch', e);
+    }
     let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
     if (!asOwner && (role === 'none' || !role)) {
       const claimed = await raceMs(claimInviteForEmail(email, uid), 6000);
