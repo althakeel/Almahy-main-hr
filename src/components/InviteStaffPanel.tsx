@@ -83,15 +83,31 @@ function gmailCompose(email: string, origin: string) {
   return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${subject}&body=${body}`;
 }
 
+type InvitePick = {
+  key: string;
+  email: string;
+  name: string;
+  code?: string;
+};
+
+function staffEmail(work?: string, personal?: string): string {
+  const company = (work || '').trim().toLowerCase();
+  const own = (personal || '').trim().toLowerCase();
+  return company || own;
+}
+
 export function InviteStaffPanel() {
   const { user, profile, isOwner, isHr } = useAuth();
   const { employees } = useData();
-  const [email, setEmail] = useState('');
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
   const [role, setRole] = useState<InviteRole>('employee');
   const [empCode, setEmpCode] = useState('');
   const [password, setPassword] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [inviteQ, setInviteQ] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [invites, setInvites] = useState<StaffInvite[]>([]);
@@ -112,6 +128,47 @@ export function InviteStaffPanel() {
       ),
     [employees],
   );
+
+  const directory = useMemo(() => {
+    const rows: InvitePick[] = [];
+    const seen = new Set<string>();
+    for (const e of employees) {
+      if (e.archived) continue;
+      const email = staffEmail(e.mail_c, e.mail_p);
+      if (!email || seen.has(email)) continue;
+      seen.add(email);
+      rows.push({ key: e.code || email, email, name: e.name || email, code: e.code });
+    }
+    rows.sort((a, b) => a.name.localeCompare(b.name));
+    return rows;
+  }, [employees]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return directory;
+    return directory.filter((p) =>
+      [p.name, p.code, p.email].join(' ').toLowerCase().includes(q),
+    );
+  }, [directory, query]);
+
+  const typedEmail = query.trim().toLowerCase();
+  const typedIsEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typedEmail);
+  const typedAlready = directory.some((p) => p.email === typedEmail);
+  const customPick: InvitePick | null =
+    typedIsEmail && !typedAlready
+      ? { key: `mail:${typedEmail}`, email: typedEmail, name: typedEmail }
+      : null;
+
+  const selected = useMemo(() => {
+    const byKey = new Map(directory.map((p) => [p.key, p]));
+    return picked
+      .map((key) => byKey.get(key) || (key.startsWith('mail:') ? { key, email: key.slice(5), name: key.slice(5) } : null))
+      .filter((p): p is InvitePick => !!p);
+  }, [directory, picked]);
+
+  const togglePick = (key: string) => {
+    setPicked((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]));
+  };
 
   if (!isHr || !user) return null;
 
@@ -145,71 +202,106 @@ export function InviteStaffPanel() {
     setNote(null);
     setLastGmail(null);
     setLastMailto(null);
-    const clean = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-      setErr('Enter a valid staff email.');
+    if (!selected.length) {
+      setErr('Search and select at least one person.');
       return;
     }
     if (!isOwner && role !== 'employee') {
       setErr('HR can only invite Employee access.');
       return;
     }
-    if (pin.trim() && !/^\d{4}$/.test(pin.trim())) {
+    const one = selected.length === 1;
+    const sharedPin = pin.trim();
+    if (one && sharedPin && !/^\d{4}$/.test(sharedPin)) {
       setErr('The code must be 4 digits.');
       return;
     }
-    if (pin.trim() && !empCode) {
+    const linkedCode = one ? selected[0].code || empCode : '';
+    if (one && sharedPin && !linkedCode) {
       setErr('Link the staff member so the 4-digit code is saved on their ID.');
       return;
     }
     setBusy(true);
+    const sent: string[] = [];
+    const failed: string[] = [];
+    let lastFailMail: MailApi | null = null;
     try {
-      const emp = employees.find((e) => e.code === empCode);
-      await withTimeout(
-        createStaffInvite({
-          email: clean,
-          role,
-          empCode: emp?.code,
-          empName: emp?.name,
-          by: user.uid,
-          byEmail: profile?.email || user.email || '',
-        }),
-        10000,
-        'Saving invite',
-      );
-
-      let data: MailApi = {};
-      try {
-        data = await postInviteEmail({
-          email: clean,
-          role,
-          empName: emp?.name || '',
-          invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
-          appUrl: origin,
-          password: password.trim() || undefined,
-          empCode: emp?.code,
-          pin: pin.trim() || undefined,
-        });
-      } catch (apiErr) {
-        data = {
-          ok: true,
-          sent: false,
-          gmail: gmailCompose(clean, origin),
-          mailto: `mailto:${encodeURIComponent(clean)}`,
-          error: apiErr instanceof Error ? apiErr.message : 'Invite email API failed',
-          hint: 'Invite is saved. Open Gmail invite and click Send.',
-        };
+      for (let i = 0; i < selected.length; i++) {
+        const person = selected[i];
+        setProgress(`Inviting ${i + 1} of ${selected.length}…`);
+        const emp = employees.find((e) => e.code === (person.code || (one ? empCode : '')));
+        try {
+          await withTimeout(
+            createStaffInvite({
+              email: person.email,
+              role,
+              empCode: emp?.code,
+              empName: emp?.name || (person.code ? person.name : undefined),
+              by: user.uid,
+              byEmail: profile?.email || user.email || '',
+            }),
+            10000,
+            'Saving invite',
+          );
+          let data: MailApi = {};
+          try {
+            data = await postInviteEmail({
+              email: person.email,
+              role,
+              empName: emp?.name || person.name,
+              invitedBy: profile?.displayName || profile?.email || 'Almahy HR',
+              appUrl: origin,
+              password: one ? password.trim() || undefined : undefined,
+              empCode: emp?.code,
+              pin: one ? sharedPin || undefined : undefined,
+            });
+          } catch (apiErr) {
+            data = {
+              ok: true,
+              sent: false,
+              gmail: gmailCompose(person.email, origin),
+              mailto: `mailto:${encodeURIComponent(person.email)}`,
+              error: apiErr instanceof Error ? apiErr.message : 'Invite email API failed',
+            };
+          }
+          if (data.sent) sent.push(person.email);
+          else {
+            failed.push(person.email);
+            lastFailMail = data;
+          }
+          void markInviteEmailResult(person.email, {
+            sent: !!data.sent,
+            error: data.sent ? undefined : data.error || data.hint,
+          }).catch(() => undefined);
+        } catch (e) {
+          failed.push(`${person.email} (${firestoreHint(e)})`);
+        }
       }
-
-      await applyMailResult(clean, data);
-      setEmail('');
+      if (sent.length && !failed.length) {
+        setNote(
+          sent.length === 1
+            ? `Invitation emailed to ${sent[0]}.`
+            : `Invitations emailed to ${sent.length} people.`,
+        );
+        setErr(null);
+        setLastGmail(null);
+        setLastMailto(null);
+      } else if (sent.length) {
+        setNote(`Emailed ${sent.length}. ${failed.length} could not be emailed.`);
+        setErr(failed.join(', '));
+      } else if (selected.length === 1 && lastFailMail) {
+        await applyMailResult(selected[0].email, lastFailMail);
+      } else {
+        setErr(failed.length ? `Could not email: ${failed.join(', ')}` : 'Invite failed');
+      }
+      setPicked([]);
+      setQuery('');
       setEmpCode('');
       setPassword('');
       setPin('');
       setRole('employee');
-    } catch (e) {
-      setErr(firestoreHint(e));
     } finally {
+      setProgress('');
       setBusy(false);
     }
   };
@@ -245,17 +337,72 @@ export function InviteStaffPanel() {
         <strong>promotion@almahy.com</strong>. Staff create their login with that same email, then get
         the role from this invite.
       </p>
+      <label>
+        Search staff
+        <input
+          type="search"
+          placeholder="Name, staff ID, or email"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          disabled={busy}
+        />
+      </label>
+      <div className="row">
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={busy || query.trim().length < 2 || !filtered.length}
+          onClick={() =>
+            setPicked((cur) => [...new Set([...cur, ...filtered.map((p) => p.key)])])
+          }
+        >
+          Select shown
+        </button>
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={busy || !picked.length}
+          onClick={() => setPicked([])}
+        >
+          Clear
+        </button>
+        <span className="muted">
+          {selected.length ? `${selected.length} selected` : 'None selected'}
+        </span>
+      </div>
+      <div className="invite-pick-list" role="listbox" aria-label="Staff to invite" aria-multiselectable="true">
+        {customPick && (
+          <label className="invite-pick">
+            <input
+              type="checkbox"
+              checked={picked.includes(customPick.key)}
+              disabled={busy}
+              onChange={() => togglePick(customPick.key)}
+            />
+            <span>Invite this address</span>
+            <span className="muted">{customPick.email}</span>
+          </label>
+        )}
+        {filtered.map((p) => (
+          <label key={p.key} className="invite-pick">
+            <input
+              type="checkbox"
+              checked={picked.includes(p.key)}
+              disabled={busy}
+              onChange={() => togglePick(p.key)}
+            />
+            <span>
+              {p.name}
+              {p.code ? ` · ${p.code}` : ''}
+            </span>
+            <span className="muted">{p.email}</span>
+          </label>
+        ))}
+        {!filtered.length && !customPick && (
+          <p className="muted invite-pick-empty">No staff match that search.</p>
+        )}
+      </div>
       <div className="form-grid">
-        <label>
-          Staff email
-          <input
-            type="email"
-            placeholder="name@company.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            disabled={busy}
-          />
-        </label>
         <label>
           Access role
           <FieldSelect
@@ -270,19 +417,21 @@ export function InviteStaffPanel() {
             ]}
           />
         </label>
-        <label>
-          Link employee (optional)
-          <FieldSelect
-            value={empCode}
-            disabled={busy}
-            placeholder="— Link later —"
-            onChange={setEmpCode}
-            options={[
-              { value: '', label: '— Link later —' },
-              ...unlinkable.map((e) => ({ value: e.code, label: `${e.code} · ${e.name}` })),
-            ]}
-          />
-        </label>
+        {selected.length <= 1 && (
+          <label>
+            Link employee (optional)
+            <FieldSelect
+              value={selected[0]?.code || empCode}
+              disabled={busy || !!selected[0]?.code}
+              placeholder="— Link later —"
+              onChange={setEmpCode}
+              options={[
+                { value: '', label: '— Link later —' },
+                ...unlinkable.map((e) => ({ value: e.code, label: `${e.code} · ${e.name}` })),
+              ]}
+            />
+          </label>
+        )}
         <label>
           Password (optional)
           <input
@@ -290,7 +439,7 @@ export function InviteStaffPanel() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Leave blank → they create their own"
-            disabled={busy}
+            disabled={busy || selected.length > 1}
             autoComplete="off"
           />
         </label>
@@ -302,14 +451,14 @@ export function InviteStaffPanel() {
             value={pin}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
             placeholder="Saved on the linked staff ID"
-            disabled={busy}
+            disabled={busy || selected.length > 1}
             autoComplete="off"
           />
         </label>
       </div>
       <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
-        Optional password creates an email login. Optional 4-digit code is saved on the linked staff ID.
-        Both are included in the invite email. They can also use Google with the same address.
+        Search, tick one or more people, then invite them. Each selected person is linked to their own
+        staff record and emailed. A password or 4-digit code is only set when you invite one person.
       </p>
       {err && (
         <div className="error-box" role="alert">
@@ -322,8 +471,17 @@ export function InviteStaffPanel() {
         </div>
       )}
       <div className="row">
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void send()}>
-          {busy ? 'Sending…' : 'Send invitation'}
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || !selected.length}
+          onClick={() => void send()}
+        >
+          {busy
+            ? progress || 'Sending…'
+            : selected.length > 1
+              ? `Invite ${selected.length}`
+              : 'Invite'}
         </button>
         {lastGmail && (
           <a className="btn" href={lastGmail} target="_blank" rel="noreferrer">
@@ -343,6 +501,16 @@ export function InviteStaffPanel() {
       </p>
 
       {invites.length > 0 && (
+        <div className="stack">
+          <label>
+            Search invites
+            <input
+              type="search"
+              placeholder="Email, role, or staff"
+              value={inviteQ}
+              onChange={(e) => setInviteQ(e.target.value)}
+            />
+          </label>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -357,7 +525,14 @@ export function InviteStaffPanel() {
               </tr>
             </thead>
             <tbody>
-              {invites.slice(0, 40).map((i) => (
+              {invites
+                .filter((i) => {
+                  const q = inviteQ.trim().toLowerCase();
+                  if (!q) return true;
+                  return [i.email, i.role, i.empName, i.empCode, i.status].join(' ').toLowerCase().includes(q);
+                })
+                .slice(0, 40)
+                .map((i) => (
                 <tr key={i.id}>
                   <td>{i.email}</td>
                   <td>{i.role}</td>
@@ -479,6 +654,7 @@ export function InviteStaffPanel() {
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       )}
     </div>

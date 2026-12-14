@@ -47,7 +47,7 @@ export function loadLastLogin(): LastLogin | null {
       name: String(parsed.name || parsed.email),
       photo: String(parsed.photo || ''),
       method: parsed.method === 'id' || parsed.method === 'email' ? parsed.method : 'google',
-      staffCode: parsed.staffCode ? String(parsed.staffCode) : undefined,
+      staffCode: parsed.staffCode ? String(parsed.staffCode).toUpperCase() : undefined,
       staffKind: parsed.staffKind === 'pin' ? 'pin' : parsed.staffKind === 'password' ? 'password' : undefined,
       secret: parsed.secret ? String(parsed.secret) : undefined,
     };

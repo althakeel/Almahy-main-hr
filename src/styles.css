@@ -1005,6 +1005,43 @@ label {
   gap: 0.85rem;
 }
 
+.invite-pick-list {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.invite-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  font-size: 0.92rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.invite-pick input {
+  width: auto;
+  margin: 0;
+}
+
+.invite-pick .muted {
+  margin-left: auto;
+}
+
+.invite-pick-empty {
+  margin: 0;
+  padding: 0.7rem;
+}
+
 .table-wrap {
   overflow: auto;
   border: 1px solid var(--line);

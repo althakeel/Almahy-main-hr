@@ -318,7 +318,14 @@ function Shell() {
                       <input
                         type={signAs === 'id' ? 'text' : 'email'}
                         value={signAs === 'id' ? staffCode : emailAuth}
-                        onChange={(e) => (signAs === 'id' ? setStaffCode(e.target.value) : setEmailAuth(e.target.value))}
+                        onChange={(e) =>
+                          signAs === 'id'
+                            ? setStaffCode(e.target.value.toUpperCase())
+                            : setEmailAuth(e.target.value)
+                        }
+                        autoCapitalize={signAs === 'id' ? 'characters' : 'off'}
+                        spellCheck={signAs === 'id' ? false : undefined}
+                        style={signAs === 'id' ? { textTransform: 'uppercase' } : undefined}
                         placeholder={signAs === 'id' ? 'AL-015' : 'you@company.com'}
                         autoComplete="username"
                         required

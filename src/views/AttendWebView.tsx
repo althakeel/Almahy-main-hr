@@ -248,7 +248,12 @@ export function AttendWebView() {
               <input
                 value={signAs === 'id' ? staffCode : email}
                 placeholder={signAs === 'id' ? 'AL-015' : 'you@company.com'}
-                onChange={(e) => (signAs === 'id' ? setStaffCode(e.target.value) : setEmail(e.target.value))}
+                onChange={(e) =>
+                  signAs === 'id' ? setStaffCode(e.target.value.toUpperCase()) : setEmail(e.target.value)
+                }
+                autoCapitalize={signAs === 'id' ? 'characters' : 'off'}
+                spellCheck={signAs === 'id' ? false : undefined}
+                style={signAs === 'id' ? { textTransform: 'uppercase' } : undefined}
               />
             </label>
             {staffKind === 'pin' ? (
