@@ -128,6 +128,19 @@ export function DownloadAppsMenu() {
       </button>
       {open && staffOnly && (
         <div className="dl-menu-pop" role="menu">
+          <div className="dl-menu-head">Web app</div>
+          {installed ? (
+            <div className="dl-menu-item dl-menu-item--static">
+              <strong>Web app installed</strong>
+              <span>Open Almahy Desk from your home screen, Start menu, or desktop.</span>
+            </div>
+          ) : (
+            <button type="button" role="menuitem" className="dl-menu-item" onClick={() => void installWebApp()}>
+              <strong>Install web app</strong>
+              <span>Adds this desk to your phone or computer. Sign in with your email and password.</span>
+            </button>
+          )}
+          {installHint ? <p className="dl-menu-hint">{installHint}</p> : null}
           <button
             type="button"
             role="menuitem"
@@ -135,7 +148,7 @@ export function DownloadAppsMenu() {
             disabled={mineBusy}
             onClick={() => void downloadConfigured()}
           >
-            <strong>{mineBusy ? 'Preparing your app…' : 'Download my app'}</strong>
+            <strong>{mineBusy ? 'Preparing your app…' : 'Download my laptop app'}</strong>
             <span>One file, already set up for you. Double-click it and choose Yes.</span>
           </button>
           {mineErr ? <p className="dl-menu-hint">{mineErr}</p> : null}

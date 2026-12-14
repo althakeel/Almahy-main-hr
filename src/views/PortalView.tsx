@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { EmployeePicker } from '../components/EmployeePicker';
+import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 import {
   listenAttMonth,
   listenPortal,
@@ -490,6 +491,19 @@ export function PortalView() {
           {photoOk ? <p style={{ color: '#1f6b5c', margin: '0.35rem 0 0' }}>{photoOk}</p> : null}
         </div>
       </div>}
+
+      <div className="panel stack">
+        <h3 style={{ margin: 0 }}>Install web app</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          Put this desk on your phone home screen or computer. It opens like an app and uses the same sign-in.
+        </p>
+        <InstallAttendanceApp
+          button="Install web app"
+          installedText="This desk is installed. Open Almahy Desk from your home screen or desktop."
+          guide="In Chrome or Edge, use the install icon in the address bar, or the browser menu, and choose Install Almahy Desk."
+          missing="In Chrome or Edge, open the browser menu and choose Install Almahy Desk, or use the install icon in the address bar."
+        />
+      </div>
 
       <div className="portal-desk-tabs" role="tablist" aria-label="Staff requests">
         <button

@@ -7,7 +7,17 @@ type InstallPrompt = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 };
 
-export function InstallAttendanceApp() {
+export function InstallAttendanceApp({
+  button = 'Install attendance app',
+  installedText = 'Attendance app is installed. Open it from Chrome or your desktop.',
+  guide = 'Chrome also shows an install icon in the address bar for this page.',
+  missing = 'In Chrome, use the install icon in the address bar, or open the menu and choose Install page as app.',
+}: {
+  button?: string;
+  installedText?: string;
+  guide?: string;
+  missing?: string;
+} = {}) {
   const [installEvt, setInstallEvt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -39,9 +49,7 @@ export function InstallAttendanceApp() {
   const install = async () => {
     if (installed) return;
     if (!installEvt) {
-      setHint(
-        'In Chrome, use the install icon in the address bar, or open the menu and choose Install page as app.',
-      );
+      setHint(missing);
       return;
     }
     await installEvt.prompt();
@@ -51,16 +59,16 @@ export function InstallAttendanceApp() {
   };
 
   if (installed) {
-    return <p className="muted" style={{ margin: 0 }}>Attendance app is installed. Open it from Chrome or your desktop.</p>;
+    return <p className="muted" style={{ margin: 0 }}>{installedText}</p>;
   }
 
   return (
     <div className="stack" style={{ gap: 6 }}>
       <button type="button" className="btn" onClick={() => void install()}>
-        Install attendance app
+        {button}
       </button>
       <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
-        Chrome also shows an install icon in the address bar for this page.
+        {guide}
       </p>
       {hint ? <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>{hint}</p> : null}
     </div>
