@@ -164,6 +164,9 @@ try {
   $cfg | Add-Member autoCheckOutOnExit $true -Force
   $cfg | Add-Member sessionFollowLaptop $true -Force
   $cfg | Add-Member resumeAfterBreak $true -Force
+  if (-not $cfg.PSObject.Properties['breakHours']) {
+    $cfg | Add-Member breakHours 5 -Force
+  }
   if (-not $cfg.PSObject.Properties['autoCheckOutAt']) {
     $cfg | Add-Member autoCheckOutAt '' -Force
   }

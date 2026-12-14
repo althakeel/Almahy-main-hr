@@ -96,6 +96,7 @@ export async function POST(req: Request) {
       autoCheckOutOnExit: true,
       sessionFollowLaptop: true,
       resumeAfterBreak: true,
+      breakHours: 5,
       autoCheckOutAt: dutyEnd,
       timezone: 'Asia/Dubai',
     };

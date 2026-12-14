@@ -26,7 +26,8 @@ import { DownloadAppsMenu } from './components/DownloadAppsMenu';
 import { buildAlerts } from './lib/visa';
 import { todayISO } from './lib/dates';
 import { claimInviteForEmail } from './lib/firestore';
-import { loadSavedLogin, saveLogin } from './lib/savedLogin';
+import { loadSavedLogin, rememberLastLogin, type LastLogin } from './lib/savedLogin';
+import { LastLoginGate } from './components/LastLoginGate';
 
 function roleLabel(role: string) {
   if (role === 'owner') return 'Owner';
@@ -168,6 +169,23 @@ function Shell() {
       }
     };
 
+    const continueLast = async (last: LastLogin) => {
+      setEmailBusy(true);
+      try {
+        if (last.method === 'id' && last.staffCode && last.secret && last.staffKind) {
+          await signInStaffId(last.staffCode, last.secret, last.staffKind);
+        } else if (last.method === 'email' && last.secret) {
+          await signInEmail(last.email, last.secret);
+        } else {
+          await signInGoogle(false);
+        }
+      } catch {
+        /* error shown via AuthContext */
+      } finally {
+        setEmailBusy(false);
+      }
+    };
+
     const submitEmailAuth = async () => {
       setEmailBusy(true);
       try {
@@ -176,7 +194,15 @@ function Shell() {
         } else {
           await signInEmail(emailAuth, passwordAuth);
         }
-        if (rememberLogin) saveLogin(emailAuth, passwordAuth);
+        if (rememberLogin) {
+          rememberLastLogin({
+            email: emailAuth,
+            name: emailAuth,
+            photo: '',
+            method: 'email',
+            secret: passwordAuth,
+          });
+        }
       } catch {
         /* error shown via AuthContext */
       } finally {
@@ -214,8 +240,10 @@ function Shell() {
             className={`auth-panel stack ${authMode === 'register' ? 'auth-panel--register' : 'auth-panel--signin'}`}
           >
             {authMode === 'signin' ? (
+              <LastLoginGate busy={emailBusy} onContinue={(last) => void continueLast(last)}>
+                {(pickAccount) => (
               <>
-                <button type="button" className="btn btn-google btn-block auth-stagger" onClick={() => void signInGoogle()}>
+                <button type="button" className="btn btn-google btn-block auth-stagger" onClick={() => void signInGoogle(pickAccount)}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/google-g.png" alt="" className="btn-google-icon" />
                   Sign in with Google
@@ -226,9 +254,21 @@ function Shell() {
                     e.preventDefault();
                     if (signAs === 'id') {
                       setEmailBusy(true);
-                      void signInStaffId(staffCode, staffKind === 'pin' ? staffSecret : passwordAuth, staffKind).finally(() =>
-                        setEmailBusy(false),
-                      );
+                      void signInStaffId(staffCode, staffKind === 'pin' ? staffSecret : passwordAuth, staffKind)
+                        .then(() => {
+                          if (rememberLogin) {
+                            rememberLastLogin({
+                              email: emailAuth || staffCode,
+                              name: staffCode,
+                              photo: '',
+                              method: 'id',
+                              staffCode,
+                              staffKind,
+                              secret: staffKind === 'pin' ? staffSecret : passwordAuth,
+                            });
+                          }
+                        })
+                        .finally(() => setEmailBusy(false));
                       return;
                     }
                     void submitEmailAuth();
@@ -342,6 +382,8 @@ function Shell() {
                   Create account
                 </button>
               </>
+                )}
+              </LastLoginGate>
             ) : (
               <>
                 <p className="page-kicker page-kicker--on-light auth-stagger" style={{ margin: 0 }}>

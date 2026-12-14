@@ -16,6 +16,8 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 import { FieldSelect } from '../components/FieldSelect';
 import { PinCode } from '../components/PinCode';
+import { LastLoginGate } from '../components/LastLoginGate';
+import type { LastLogin } from '../lib/savedLogin';
 
 export function AttendWebView() {
   const {
@@ -110,11 +112,29 @@ export function AttendWebView() {
     }
   };
 
-  const doGoogle = async () => {
+  const continueLast = async (last: LastLogin) => {
     setAuthErr(null);
     setBusy(true);
     try {
-      await signInGoogle();
+      if (last.method === 'id' && last.staffCode && last.secret && last.staffKind) {
+        await signInStaffId(last.staffCode, last.secret, last.staffKind);
+      } else if (last.method === 'email' && last.secret) {
+        await signInEmail(last.email, last.secret);
+      } else {
+        await signInGoogle(false);
+      }
+    } catch (e) {
+      setAuthErr(e instanceof Error ? e.message : 'Sign-in failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doGoogle = async (pickAccount = false) => {
+    setAuthErr(null);
+    setBusy(true);
+    try {
+      await signInGoogle(pickAccount);
     } catch (e) {
       setAuthErr(e instanceof Error ? e.message : 'Google sign-in failed');
     } finally {
@@ -181,6 +201,9 @@ export function AttendWebView() {
             Check in and out from any phone or browser — same desk login as the PC app.
           </p>
           <div className="gate-rule" aria-hidden />
+          <LastLoginGate busy={busy} onContinue={(last) => void continueLast(last)}>
+            {(pickAccount) => (
+          <>
           <div className={`auth-toggle${signAs === 'id' ? ' is-id' : ''}`} role="group" aria-label="Email or ID">
             <button
               type="button"
@@ -261,11 +284,14 @@ export function AttendWebView() {
             Forgot?
           </button>
           {forgotNote ? <p className="muted" style={{ margin: 0 }}>{forgotNote}</p> : null}
-          <button type="button" className="btn btn-google" disabled={busy} onClick={() => void doGoogle()}>
+          <button type="button" className="btn btn-google" disabled={busy} onClick={() => void doGoogle(pickAccount)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/google-g.png" alt="" className="btn-google-icon" />
             Continue with Google
           </button>
+          </>
+            )}
+          </LastLoginGate>
           <InstallAttendanceApp />
         </div>
       </div>

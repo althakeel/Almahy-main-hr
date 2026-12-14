@@ -25,6 +25,73 @@ function clearCookie(name: string) {
 
 export type SavedLogin = { email: string; password: string };
 
+export type LastLogin = {
+  email: string;
+  name: string;
+  photo: string;
+  method: 'google' | 'email' | 'id';
+  staffCode?: string;
+  staffKind?: 'password' | 'pin';
+  secret?: string;
+};
+
+const LAST_KEY = 'almahy_last_login';
+
+export function loadLastLogin(): LastLogin | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LAST_KEY) || '') as LastLogin;
+    if (!parsed?.email) return null;
+    return {
+      email: String(parsed.email),
+      name: String(parsed.name || parsed.email),
+      photo: String(parsed.photo || ''),
+      method: parsed.method === 'id' || parsed.method === 'email' ? parsed.method : 'google',
+      staffCode: parsed.staffCode ? String(parsed.staffCode) : undefined,
+      staffKind: parsed.staffKind === 'pin' ? 'pin' : parsed.staffKind === 'password' ? 'password' : undefined,
+      secret: parsed.secret ? String(parsed.secret) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLastLogin(next: LastLogin) {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(LAST_KEY, JSON.stringify(next));
+}
+
+/** Remember who just signed in, without dropping a saved password for that same person. */
+export function rememberSignedInUser(input: {
+  email: string;
+  name: string;
+  photo?: string | null;
+  method: LastLogin['method'];
+}) {
+  const email = input.email.trim().toLowerCase();
+  if (!email) return;
+  const prev = loadLastLogin();
+  const same = prev?.email === email;
+  const keepId = same && prev?.method === 'id';
+  writeLastLogin({
+    email,
+    name: input.name.trim() || prev?.name || email,
+    photo: input.photo || (same ? prev?.photo : '') || '',
+    method: keepId ? 'id' : input.method,
+    staffCode: keepId ? prev?.staffCode : undefined,
+    staffKind: keepId ? prev?.staffKind : undefined,
+    secret: keepId || input.method !== 'google' ? (same ? prev?.secret : undefined) : undefined,
+  });
+}
+
+/** Remember an email, staff ID, or Google login so the next visit is one click. */
+export function rememberLastLogin(next: LastLogin) {
+  const email = next.email.trim().toLowerCase();
+  if (!email) return;
+  writeLastLogin({ ...next, email, name: next.name.trim() || email, photo: next.photo || '' });
+  if (next.method === 'email' && next.secret) saveLogin(email, next.secret);
+}
+
 /** Load remembered email/password for one-click sign-in. */
 export function loadSavedLogin(): SavedLogin | null {
   const raw = readCookie(COOKIE);

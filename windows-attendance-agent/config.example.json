@@ -12,6 +12,7 @@
   "autoCheckOutOnExit": true,
   "sessionFollowLaptop": true,
   "resumeAfterBreak": true,
+  "breakHours": 5,
   "autoCheckOutAt": "18:15",
   "timezone": "Asia/Dubai"
 }

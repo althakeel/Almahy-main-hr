@@ -149,6 +149,7 @@ function Read-Config {
   if (-not $cfg.PSObject.Properties['autoCheckOutAt']) { $cfg | Add-Member autoCheckOutAt '' -Force }
   if (-not $cfg.PSObject.Properties['sessionFollowLaptop']) { $cfg | Add-Member sessionFollowLaptop $true -Force }
   if (-not $cfg.PSObject.Properties['resumeAfterBreak']) { $cfg | Add-Member resumeAfterBreak $true -Force }
+  if (-not $cfg.PSObject.Properties['breakHours']) { $cfg | Add-Member breakHours 5 -Force }
   # Employee installs run fully behind the scenes by default
   if (-not $cfg.PSObject.Properties['hideTray']) {
     $cfg | Add-Member hideTray ($cfg.mode -ne 'admin') -Force
@@ -310,8 +311,13 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
   $prevInAt = Get-StringField $raw 'inAt'
 
   if ($Kind -eq 'in') {
+    $breakHours = 5
+    if ($Cfg.PSObject.Properties['breakHours'] -and $Cfg.breakHours) { $breakHours = [double]$Cfg.breakHours }
     if ($prevIn -and $punch.Out -and [bool]$Cfg.resumeAfterBreak) {
-      $Kind = 'resume'
+      if (Test-WithinBreakHours $raw $breakHours) { $Kind = 'resume' }
+      else {
+        return @{ Ok = $true; Message = "Signed out at $($punch.Out). Away more than $breakHours hours, so this stays a sign-out."; Punch = $punch; Skipped = $true }
+      }
     } elseif ($prevIn -and -not $punch.Out) {
       return @{ Ok = $true; Message = "Already signed in at $prevIn"; Punch = $punch; Skipped = $true }
     } elseif ($prevIn -and $punch.Out -and -not [bool]$Cfg.resumeAfterBreak) {
@@ -340,6 +346,9 @@ function Set-PcPunch($Cfg, $Session, $Kind) {
     if ($prevInAt) { $pcFields.inAt = @{ stringValue = $prevInAt } }
     $pcFields.out = @{ stringValue = $t.Hm }
     $pcFields.outAt = @{ stringValue = $t.Iso }
+    $closed = Read-State
+    $closed | Add-Member closedAt $t.Iso -Force
+    Write-State $closed
   } else {
     # resume from break — keep first in, clear out
     $pcFields.in = @{ stringValue = $prevIn }
@@ -484,6 +493,23 @@ function Invoke-AutoCheckOut {
   } catch {
     Write-Log "Auto check-out failed: $_"
     return $null
+  }
+}
+
+function Test-WithinBreakHours($Raw, [double]$Hours) {
+  $outAt = Get-StringField $Raw 'outAt'
+  if (-not $outAt) {
+    $st = Read-State
+    $saved = Get-Prop $st 'closedAt'
+    if ($saved) { $outAt = [string]$saved }
+  }
+  if (-not $outAt) { return $false }
+  try {
+    $then = [datetime]::Parse($outAt).ToUniversalTime()
+    $gone = ((Get-Date).ToUniversalTime() - $then).TotalHours
+    return $gone -ge 0 -and $gone -le $Hours
+  } catch {
+    return $false
   }
 }
 

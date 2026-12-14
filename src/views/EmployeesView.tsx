@@ -428,6 +428,16 @@ export function EmployeesView({
                                 On leave
                               </span>
                             )}
+                            {e.freelance ? (
+                              <span className="pill pill-amber" style={{ marginLeft: 6 }}>
+                                Freelance
+                              </span>
+                            ) : null}
+                            {e.remote ? (
+                              <span className="pill pill-grey" style={{ marginLeft: 6 }}>
+                                Remote
+                              </span>
+                            ) : null}
                           </div>
                         </div>
                       </td>
@@ -714,6 +724,26 @@ export function EmployeesView({
             </div>
             <h3 id="emp-employment">Employment</h3>
             <div className="form-grid">
+              <label>
+                Freelance
+                <select
+                  value={editing.freelance ? 'yes' : 'no'}
+                  onChange={(e) => setEditing({ ...editing, freelance: e.target.value === 'yes' })}
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
+              </label>
+              <label>
+                Works remotely
+                <select
+                  value={editing.remote ? 'yes' : 'no'}
+                  onChange={(e) => setEditing({ ...editing, remote: e.target.value === 'yes' })}
+                >
+                  <option value="no">No, from the office</option>
+                  <option value="yes">Yes, remotely</option>
+                </select>
+              </label>
               <label>
                 Works for
                 <select value={editing.work || ''} onChange={(e) => setEditing({ ...editing, work: e.target.value })}>

@@ -541,6 +541,39 @@ a.btn {
   flex-shrink: 0;
 }
 
+.last-login-person {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.last-login-person strong,
+.last-login-person span {
+  display: block;
+}
+
+.last-login-person span {
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+}
+
+.last-login-photo {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 999px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.last-login-photo--letter {
+  display: grid;
+  place-items: center;
+  background: #1a0e0c;
+  color: #f1eff0;
+  font-weight: 700;
+}
+
 .remember-row {
   display: flex !important;
   flex-direction: row !important;

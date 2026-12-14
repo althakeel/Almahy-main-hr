@@ -22,6 +22,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, authErrorMessage, googleProvider } from '../lib/firebase';
+import { rememberLastLogin, rememberSignedInUser } from '../lib/savedLogin';
 import { ensureUserSkeleton, getUserProfile, seedConfigIfMissing } from '../lib/firestore';
 import { isSuperAdminEmail } from '../lib/admins';
 import type { Role, UserProfile } from '../types';
@@ -35,7 +36,7 @@ interface AuthState {
   loading: boolean;
   connection: Conn;
   error: string | null;
-  signInGoogle: () => Promise<void>;
+  signInGoogle: (pickAccount?: boolean) => Promise<void>;
   signInGoogleRedirect: () => Promise<void>;
   signInEmail: (email: string, password: string) => Promise<void>;
   signInStaffId: (code: string, secret: string, kind: 'password' | 'pin') => Promise<void>;
@@ -162,6 +163,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         setUser(u);
+        const google = u.providerData.some((p) => p.providerId === 'google.com');
+        if (u.email) {
+          rememberSignedInUser({
+            email: u.email,
+            name: u.displayName || u.email,
+            photo: u.photoURL,
+            method: google ? 'google' : 'email',
+          });
+        }
         // Show UI immediately with safe fallback (Owner email → owner role)
         setProfile((prev) => prev || fallbackProfile(u));
         setConnection('waiting');
@@ -202,9 +212,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signInGoogle = async () => {
+  const signInGoogle = async (pickAccount = false) => {
     setError(null);
     setConnection('waiting');
+    googleProvider.setCustomParameters(pickAccount ? { prompt: 'select_account' } : {});
     const deskApp =
       window.matchMedia('(display-mode: standalone)').matches ||
       new URLSearchParams(window.location.search).has('desk');
@@ -250,6 +261,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setConnection('waiting');
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
+      rememberLastLogin({
+        email: email.trim(),
+        name: email.trim(),
+        photo: '',
+        method: 'email',
+        secret: password,
+      });
     } catch (e) {
       setError(authErrorMessage(e));
       setConnection('disconnected');
@@ -271,6 +289,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (data.customToken) await signInWithCustomToken(auth, data.customToken);
       else if (data.email && kind === 'password') await signInWithEmailAndPassword(auth, data.email, secret);
       else throw new Error(data.error || 'Could not sign in');
+      const signedEmail = auth.currentUser?.email || data.email || '';
+      rememberLastLogin({
+        email: signedEmail.trim() || code.trim(),
+        name: code.trim().toUpperCase(),
+        photo: '',
+        method: 'id',
+        staffCode: code.trim().toUpperCase(),
+        staffKind: kind,
+        secret,
+      });
     } catch (e) {
       const message = authErrorMessage(e);
       if (/no 4-digit code is set/i.test(message)) {

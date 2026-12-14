@@ -123,6 +123,10 @@ export interface Employee {
   dutyStart?: string;
   /** This person's own duty end, HH:mm. Blank uses the office end in Settings. */
   dutyEnd?: string;
+  /** Freelance staff, not a company employee. */
+  freelance?: boolean;
+  /** Works remotely rather than from the office. */
+  remote?: boolean;
   /** Direct manager employee code for leave approvals */
   managerCode?: string;
   /** HR approver employee code for leave approvals */
