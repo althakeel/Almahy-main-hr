@@ -76,6 +76,27 @@ export async function findStaffForReset(
   return null;
 }
 
+/** The staff row for the person who is signed in, matched by linked login or email. */
+export async function findStaffForCaller(
+  uid: string,
+  email: string | undefined,
+): Promise<{ code: string; name: string; email: string } | null> {
+  const want = (email || '').trim().toLowerCase();
+  const auth = await getAdminAuth();
+  if (!auth) return null;
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const emps = await getFirestore().collection('employees').get();
+  for (const row of emps.docs) {
+    const data = row.data() as StaffRow & { uid?: string };
+    if (data.archived) continue;
+    const linked = data.uid && data.uid === uid;
+    const emails = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+    if (!linked && (!want || !emails.includes(want))) continue;
+    return { code: data.code || row.id, name: data.name || '', email: emailOf(data) || want };
+  }
+  return null;
+}
+
 export async function findStaff(code: string): Promise<{ code: string; name: string; email: string; pinHash: string } | null> {
   const want = code.trim().toUpperCase();
   if (!want) return null;

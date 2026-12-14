@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useData } from '../context/DataContext';
-import { TRACKED_STATUSES } from '../types';
+import { EMPLOYEE_STATUSES, TRACKED_STATUSES, WORKING_STATUSES } from '../types';
 import { visaStatus } from '../lib/visa';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
 
@@ -9,16 +9,17 @@ const SERIES = ['#e65747', '#90dcca', '#f5c46b', '#7c5c9c', '#4fb5a3', '#ff8a7a'
 export function OverviewView() {
   const { employees, config } = useData();
   const active = employees.filter((e) => !e.archived);
-  const working = active.filter((e) => e.cat === 'Active' || e.cat === 'Remote Contract');
+  const working = active.filter((e) => WORKING_STATUSES.includes(e.cat));
   const payrollTotal = working
     .filter((e) => e.payroll === 'Yes' && (e.cur || 'AED') === 'AED')
     .reduce((s, e) => s + (Number(e.sal) || 0), 0);
 
   const byStatus: ChartSlice[] = useMemo(() => {
-    const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
+    const order = EMPLOYEE_STATUSES;
     const colors: Record<string, string> = {
       Active: '#90dcca',
       'Remote Contract': '#4fb5a3',
+      Freelance: '#e0a83f',
       'Visa Only (not working)': '#f5c46b',
       'Visa Cancelled': '#e65747',
       Left: '#c5bbb4',
@@ -42,7 +43,7 @@ export function OverviewView() {
     }
     return [...names].sort().map((company) => {
       const workingHere = active.filter(
-        (e) => e.work === company && (e.cat === 'Active' || e.cat === 'Remote Contract'),
+        (e) => e.work === company && WORKING_STATUSES.includes(e.cat),
       ).length;
       const sponsored = active.filter(
         (e) =>
@@ -63,7 +64,7 @@ export function OverviewView() {
             e.work === company &&
             e.payroll === 'Yes' &&
             (e.cur || 'AED') === 'AED' &&
-            (e.cat === 'Active' || e.cat === 'Remote Contract'),
+            WORKING_STATUSES.includes(e.cat),
         )
         .reduce((s, e) => s + (Number(e.sal) || 0), 0);
       return { company, workingHere, valid, expired, leaversNc, payroll };

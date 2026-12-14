@@ -13,6 +13,7 @@ import {
   revokeInvite,
 } from '../lib/firestore';
 import type { InviteRole, StaffInvite } from '../types';
+import { WORKING_STATUSES } from '../types';
 import { FieldSelect } from './FieldSelect';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -123,7 +124,7 @@ export function InviteStaffPanel() {
   const unlinkable = useMemo(
     () =>
       employees.filter(
-        (e) => !e.archived && (e.cat === 'Active' || e.cat === 'Remote Contract') && !e.uid,
+        (e) => !e.archived && WORKING_STATUSES.includes(e.cat) && !e.uid,
       ),
     [employees],
   );

@@ -10,8 +10,11 @@ export async function POST(req: Request) {
     const header = req.headers.get('authorization') || '';
     const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';
     const auth = await getAdminAuth();
-    if (!auth || !idToken) {
-      return NextResponse.json({ ok: false, error: 'Sign in as HR or Owner to set a code' }, { status: 401 });
+    if (!idToken) {
+      return NextResponse.json({ ok: false, error: 'Sign in again, then save your code.' }, { status: 401 });
+    }
+    if (!auth) {
+      return NextResponse.json({ ok: false, error: 'The desk cannot save a login code yet.' }, { status: 500 });
     }
     const caller = await auth.verifyIdToken(idToken);
     const { getFirestore } = await import('firebase-admin/firestore');

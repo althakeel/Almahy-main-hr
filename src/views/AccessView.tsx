@@ -4,6 +4,7 @@ import { useData } from '../context/DataContext';
 import { linkEmployeeLogin, setUserRole, unlinkEmployeeLogin } from '../lib/firestore';
 import { isSuperAdminEmail } from '../lib/admins';
 import { InviteStaffPanel } from '../components/InviteStaffPanel';
+import { WORKING_STATUSES } from '../types';
 
 type PwApi = {
   ok?: boolean;
@@ -54,7 +55,7 @@ export function AccessView() {
   const [rowPinSaved, setRowPinSaved] = useState<Record<string, string>>({});
 
   const withoutAccess = employees.filter(
-    (e) => !e.archived && (e.cat === 'Active' || e.cat === 'Remote Contract') && !e.uid,
+    (e) => !e.archived && WORKING_STATUSES.includes(e.cat) && !e.uid,
   );
 
   const staffChoices = useMemo(

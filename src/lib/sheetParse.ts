@@ -154,7 +154,7 @@ function mapEmployeeRow(
   let pexp = iPass >= 0 ? excelDate(cell(row, iPass)) : undefined;
   if (!pexp && iPassLink >= 0) pexp = excelDate(cell(row, iPassLink + 1));
 
-  if (cat === 'Remote Contract') vtype = 'Remote – No Visa';
+  if (cat === 'Remote Contract' || cat === 'Freelance') vtype = 'Remote – No Visa';
   if (cat === 'Visa Cancelled') cancel = 'Cancelled';
 
   const remarks = iRem >= 0 ? str(row, iRem) : '';
@@ -189,7 +189,7 @@ function mapEmployeeRow(
   }
 
   if (!company) issues.push({ sheet, row: rowNum, issue: 'Missing company', raw: name });
-  if (!vexp && cat !== 'Remote Contract' && cat !== 'Left') {
+  if (!vexp && cat !== 'Remote Contract' && cat !== 'Freelance' && cat !== 'Left') {
     issues.push({ sheet, row: rowNum, issue: 'Missing visa expiry', raw: name });
   }
 

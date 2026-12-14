@@ -7,9 +7,10 @@ import { dayStatus, effectivePunch, hoursWorked } from '../lib/attendance';
 import { todayISO } from '../lib/dates';
 import { downloadText } from '../lib/csv';
 import type { AttMonth, Employee } from '../types';
+import { WORKING_STATUSES } from '../types';
 
 function isWorkingStaff(e: Employee) {
-  return !e.archived && (e.cat === 'Active' || e.cat === 'Remote Contract');
+  return !e.archived && WORKING_STATUSES.includes(e.cat);
 }
 
 export function AttendanceView() {

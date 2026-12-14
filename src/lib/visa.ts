@@ -12,6 +12,7 @@ export function visaStatus(emp: Employee, th: AppConfig['th'], today = todayISO(
   if (emp.cat === 'Left' && emp.cancel === 'Cancelled') return 'Cancelled';
   const expiry = effectiveVisaExpiry(emp);
   if (!expiry) {
+    if (emp.cat === 'Freelance') return 'N/A';
     if (emp.vtype === 'Own Visa' || emp.vtype === 'Spouse Visa' || emp.vtype === 'Family Visa') return 'External';
     if (emp.vtype === 'Remote – No Visa') return 'N/A';
     return 'Not recorded';

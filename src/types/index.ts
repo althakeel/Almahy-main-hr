@@ -3,6 +3,7 @@ export type Role = 'owner' | 'hr' | 'employee' | 'none';
 export type EmployeeStatus =
   | 'Active'
   | 'Remote Contract'
+  | 'Freelance'
   | 'Visa Only (not working)'
   | 'Visa Cancelled'
   | 'Left';
@@ -463,11 +464,24 @@ export const DEFAULT_CONFIG: AppConfig = {
   office: { start: '09:00', end: '18:00', grace: 15, week: 'Working days (Sun–Thu)' },
 };
 
+export const EMPLOYEE_STATUSES: EmployeeStatus[] = [
+  'Active',
+  'Remote Contract',
+  'Freelance',
+  'Visa Only (not working)',
+  'Visa Cancelled',
+  'Left',
+];
+
 export const TRACKED_STATUSES: EmployeeStatus[] = [
   'Active',
   'Remote Contract',
+  'Freelance',
   'Visa Only (not working)',
 ];
+
+/** People who are working now, including freelance staff. */
+export const WORKING_STATUSES: EmployeeStatus[] = ['Active', 'Remote Contract', 'Freelance'];
 
 export const LEAVE_TYPES: LeaveType[] = [
   'Annual Leave',

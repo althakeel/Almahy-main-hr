@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { EmployeePicker } from '../components/EmployeePicker';
-import { FieldSelect } from '../components/FieldSelect';
 import {
   listenAttMonth,
   listenPortal,
@@ -96,55 +95,50 @@ export function PortalView() {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const [photoOk, setPhotoOk] = useState<string | null>(null);
-  const [codeChoice, setCodeChoice] = useState<'password' | 'pin' | 'email'>('password');
+  const [myPassword, setMyPassword] = useState('');
+  const [myPasswordAgain, setMyPasswordAgain] = useState('');
   const [myPin, setMyPin] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const [pinNote, setPinNote] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const saveLoginCode = async () => {
-    const code = (sum?.code || sum?.emp || '').trim();
     if (!user) return;
-    if (!code && codeChoice !== 'password') {
-      setPinNote('HR has not linked your staff ID yet.');
+    const password = myPassword.trim();
+    const pin = myPin.trim();
+    if (!password && pin.length !== 4) {
+      setPinNote('Enter a new password, a 4-digit code, or both.');
       return;
     }
-    if (codeChoice === 'password' && !code && !user.email) {
-      setPinNote('This sign-in has no email, so a password cannot be emailed.');
+    if (password && password.length < 6) {
+      setPinNote('Password must be at least 6 characters.');
+      return;
+    }
+    if (password && password !== myPasswordAgain.trim()) {
+      setPinNote('Type the same password in both boxes.');
+      return;
+    }
+    if (pin && pin.length !== 4) {
+      setPinNote('The code must be 4 digits.');
       return;
     }
     setPinBusy(true);
     setPinNote(null);
     try {
-      if (codeChoice === 'email' || codeChoice === 'password') {
-        const res = await fetch('/api/staff-reset', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: codeChoice === 'password' ? code || user.email || '' : code, kind: codeChoice === 'password' ? 'password' : 'pin' }),
-        });
-        const data = (await res.json()) as { ok?: boolean; error?: string; email?: string; via?: string };
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not send the email');
-        setPinNote(
-          codeChoice === 'password'
-            ? data.via === 'link'
-              ? `A password reset link was emailed to ${data.email}. Open it and choose a new password.`
-              : `A new password was emailed to ${data.email}.`
-            : `A new 4-digit code was emailed to ${data.email}.`,
-        );
-        return;
-      }
       const token = await user.getIdToken();
-      const res = await fetch('/api/staff-pin', {
+      const res = await fetch('/api/my-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ code, pin: myPin }),
+        body: JSON.stringify({ password, pin }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the code');
+      const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save your login');
+      setMyPassword('');
+      setMyPasswordAgain('');
       setMyPin('');
-      setPinNote('Code saved.');
+      setPinNote(data.message || 'Saved.');
     } catch (e) {
-      setPinNote(e instanceof Error ? e.message : 'Could not save the code');
+      setPinNote(e instanceof Error ? e.message : 'Could not save your login');
     } finally {
       setPinBusy(false);
     }
@@ -564,45 +558,47 @@ export function PortalView() {
       </div>
 
       <div className="panel stack">
-        <h3 style={{ margin: 0 }}>Reset password</h3>
+        <h3 style={{ margin: 0 }}>Your password and code</h3>
         <p className="muted" style={{ margin: 0 }}>
-          Email a new desk password to {sum?.email || user?.email || 'your staff email'}.
+          Change the password for {user?.email || 'this sign-in'}, and the 4-digit code for your staff ID.
+          Leave a box empty if you only want to change the other one.
         </p>
-        <div className="row" style={{ alignItems: 'flex-end', gap: '0.6rem', flexWrap: 'wrap' }}>
-          <label style={{ flex: '1 1 140px', margin: 0 }}>
-            Sign in
-            <FieldSelect
-              value={codeChoice}
-              onChange={(v) => setCodeChoice(v as 'password' | 'pin' | 'email')}
-              options={[
-                { value: 'password', label: 'Reset password' },
-                { value: 'pin', label: '4-digit code' },
-                { value: 'email', label: 'Email me a code' },
-              ]}
+        <div className="form-grid">
+          <label>
+            New password
+            <input
+              type="password"
+              value={myPassword}
+              autoComplete="new-password"
+              onChange={(e) => setMyPassword(e.target.value)}
             />
           </label>
-          {codeChoice === 'pin' ? (
-            <label style={{ flex: '1 1 100px', margin: 0 }}>
-              Code
-              <input
-                inputMode="numeric"
-                maxLength={4}
-                value={myPin}
-                placeholder="4 digits"
-                onChange={(e) => setMyPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-              />
-            </label>
-          ) : null}
-          <button
-            type="button"
-            className="btn primary"
-            disabled={pinBusy || (codeChoice === 'pin' && myPin.length !== 4)}
-            onClick={() => void saveLoginCode()}
-          >
-            {pinBusy ? 'Sending…' : codeChoice === 'password' ? 'Email new password' : 'Save'}
+          <label>
+            Repeat password
+            <input
+              type="password"
+              value={myPasswordAgain}
+              autoComplete="new-password"
+              onChange={(e) => setMyPasswordAgain(e.target.value)}
+            />
+          </label>
+          <label>
+            New 4-digit code
+            <input
+              inputMode="numeric"
+              maxLength={4}
+              value={myPin}
+              placeholder="4 digits"
+              onChange={(e) => setMyPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            />
+          </label>
+        </div>
+        <div className="row">
+          <button type="button" className="btn primary" disabled={pinBusy} onClick={() => void saveLoginCode()}>
+            {pinBusy ? 'Saving…' : 'Save'}
           </button>
         </div>
-        {pinNote ? <p className="muted" style={{ margin: '0.45rem 0 0' }}>{pinNote}</p> : null}
+        {pinNote ? <p className="muted" style={{ margin: 0 }}>{pinNote}</p> : null}
       </div>
 
       <div className="grid-cards">

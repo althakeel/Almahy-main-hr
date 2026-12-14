@@ -5,7 +5,7 @@ import { SideSheet } from '../components/SideSheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Toast } from '../components/Toast';
 import type { Employee, EmployeeDoc, EmployeeStatus } from '../types';
-import { TRACKED_STATUSES } from '../types';
+import { EMPLOYEE_STATUSES, TRACKED_STATUSES } from '../types';
 import { FieldSelect } from '../components/FieldSelect';
 
 const EXTRA_DOC_PRESETS = [
@@ -76,7 +76,7 @@ function missingFields(emp: Employee): string[] {
   if (isBlank(emp.spons)) gaps.push('Visa sponsor');
   if (isBlank(emp.vtype)) gaps.push('Visa type');
   if (isBlank(emp.hire)) gaps.push('Hire date');
-  if (isBlank(emp.vexp) && emp.cat !== 'Remote Contract') gaps.push('Visa expiry');
+  if (isBlank(emp.vexp) && emp.cat !== 'Remote Contract' && emp.cat !== 'Freelance') gaps.push('Visa expiry');
   if (emp.sal == null) gaps.push('Salary');
   if (isBlank(emp.method)) gaps.push('Pay method');
   if (isBlank(emp.exch)) gaps.push('Exchange / bank');
@@ -185,7 +185,7 @@ export function EmployeesView({
         return blob.includes(qq);
       })
       .sort((a, b) => {
-        const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
+        const order = EMPLOYEE_STATUSES;
         const d = order.indexOf(a.cat) - order.indexOf(b.cat);
         return d !== 0 ? d : a.code.localeCompare(b.code);
       });
@@ -687,9 +687,16 @@ export function EmployeesView({
                 Status
                 <select
                   value={editing.cat}
-                  onChange={(e) => setEditing({ ...editing, cat: e.target.value as EmployeeStatus })}
+                  onChange={(e) => {
+                    const cat = e.target.value as EmployeeStatus;
+                    setEditing({
+                      ...editing,
+                      cat,
+                      freelance: cat === 'Freelance' ? true : editing.cat === 'Freelance' ? false : editing.freelance,
+                    });
+                  }}
                 >
-                  {['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'].map((s) => (
+                  {EMPLOYEE_STATUSES.map((s) => (
                     <option key={s}>{s}</option>
                   ))}
                 </select>
@@ -728,7 +735,14 @@ export function EmployeesView({
                 Freelance
                 <select
                   value={editing.freelance ? 'yes' : 'no'}
-                  onChange={(e) => setEditing({ ...editing, freelance: e.target.value === 'yes' })}
+                  onChange={(e) => {
+                    const yes = e.target.value === 'yes';
+                    setEditing({
+                      ...editing,
+                      freelance: yes,
+                      cat: yes ? 'Freelance' : editing.cat === 'Freelance' ? 'Active' : editing.cat,
+                    });
+                  }}
                 >
                   <option value="no">No</option>
                   <option value="yes">Yes</option>

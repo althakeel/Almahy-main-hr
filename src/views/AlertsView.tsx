@@ -6,7 +6,7 @@ import { buildAlerts, effectiveVisaExpiry, visaStatus } from '../lib/visa';
 import { SheetImportPanel } from '../components/SheetImportPanel';
 import { RankChart, DonutChart, HBarChart, type ChartSlice } from '../components/Charts';
 import type { LeaveApproval, Separation } from '../types';
-import { TRACKED_STATUSES } from '../types';
+import { EMPLOYEE_STATUSES, TRACKED_STATUSES, WORKING_STATUSES } from '../types';
 import { daysLeft, todayISO, nowISO } from '../lib/dates';
 import { applyExitToEmployee, makeSeparationRef } from '../lib/separation';
 import { getAttMonth, saveEmployee, saveSeparation } from '../lib/firestore';
@@ -211,7 +211,7 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
   };
   const active = useMemo(() => employees.filter((e) => !e.archived), [employees]);
   const working = useMemo(
-    () => active.filter((e) => e.cat === 'Active' || e.cat === 'Remote Contract'),
+    () => active.filter((e) => WORKING_STATUSES.includes(e.cat)),
     [active],
   );
   const leftCount = active.filter((e) => e.cat === 'Left').length;
@@ -324,10 +324,11 @@ export function AlertsView({ onOpenEmployee }: { onOpenEmployee: (code: string) 
   }, [active, separations]);
 
   const statusSlices: ChartSlice[] = useMemo(() => {
-    const order = ['Active', 'Remote Contract', 'Visa Only (not working)', 'Visa Cancelled', 'Left'];
+    const order = EMPLOYEE_STATUSES;
     const colors: Record<string, string> = {
       Active: P.mint,
       'Remote Contract': P.mintDeep,
+      Freelance: P.goldDeep,
       'Visa Only (not working)': P.gold,
       'Visa Cancelled': P.coral,
       Left: P.grey,
