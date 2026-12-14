@@ -75,7 +75,7 @@ export async function grantStaffAccessByEmail(
   uid: string,
   email: string,
   name?: string,
-): Promise<{ ok: true; role: 'hr' | 'employee'; name: string; code?: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; role: 'owner' | 'hr' | 'employee'; name: string; code?: string } | { ok: false; error: string }> {
   const { getFirestore } = await import('firebase-admin/firestore');
   const db = getFirestore();
   const now = new Date().toISOString();
@@ -86,7 +86,8 @@ export async function grantStaffAccessByEmail(
   const userSnap = await userRef.get();
   const prev = userSnap.exists ? String(userSnap.data()?.role || '') : '';
   if (prev === 'owner' || prev === 'hr') {
-    return { ok: true, role: prev, name: name || String(userSnap.data()?.displayName || clean) };
+    const kept: 'owner' | 'hr' = prev === 'owner' ? 'owner' : 'hr';
+    return { ok: true, role: kept, name: name || String(userSnap.data()?.displayName || clean) };
   }
 
   let role: 'hr' | 'employee' | null = null;
