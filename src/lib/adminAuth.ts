@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isSuperAdminEmail } from './admins';
 
 /** Password for a staff login that does not have one yet. Existing passwords are left as they are. */
 export const NEW_STAFF_PASSWORD = '!A123456';
@@ -17,7 +18,7 @@ type AdminAuth = {
     displayName?: string;
   }) => Promise<{ uid: string }>;
   createCustomToken: (uid: string) => Promise<string>;
-  verifyIdToken: (token: string) => Promise<{ uid: string; email?: string }>;
+  verifyIdToken: (token: string) => Promise<{ uid: string; email?: string; name?: string }>;
 };
 
 let cachedAuth: AdminAuth | null | undefined;
@@ -204,6 +205,19 @@ export async function grantEmployeeAccess(uid: string, email: string, name?: str
   }
 }
 
+async function rememberDeskPassword(email: string, password: string): Promise<void> {
+  if (isSuperAdminEmail(email)) return;
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const emps = await getFirestore().collection('employees').get();
+  const want = email.trim().toLowerCase();
+  for (const row of emps.docs) {
+    const data = row.data();
+    const blob = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+    if (!want || !blob.includes(want)) continue;
+    await row.ref.set({ deskPassword: password }, { merge: true });
+  }
+}
+
 /** Create or update Firebase Auth email/password for a staff mailbox.
  *  onlyIfMissing: keep a password that is already set. A Google-only login gets this password added and keeps Google.
  */
@@ -251,6 +265,7 @@ export async function setEmployeePassword(
       }
       await auth.updateUser(existing.uid, { password });
       await grantEmployeeAccess(existing.uid, clean, name);
+      await rememberDeskPassword(clean, password);
       return { ok: true, created: false, uid: existing.uid, passwordSet: true };
     } catch (e) {
       const code = typeof e === 'object' && e && 'code' in e ? String((e as { code: string }).code) : '';
@@ -265,6 +280,7 @@ export async function setEmployeePassword(
       displayName: name || undefined,
     });
     await grantEmployeeAccess(created.uid, clean, name);
+    await rememberDeskPassword(clean, password);
     return { ok: true, created: true, uid: created.uid, passwordSet: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Could not set password' };
