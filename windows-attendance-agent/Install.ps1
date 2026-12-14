@@ -79,7 +79,30 @@ $RunName = 'AlmahyAttendance'
 
 try {
   if ($Source -match '\\Temp\\' -and $Source -match '\.zip') {
-    throw "This was opened from inside the zip. Click Extract all, open the new folder, then double-click Install.bat. Do not run the app from inside the zip."
+    $zipName = $null
+    if ($Source -match '\\Temp\\[^\\]*_(.+\.zip)(?:\.[^\\]+)?$') { $zipName = $Matches[1] }
+    $zipFile = $null
+    if ($zipName) {
+      foreach ($root in @(
+        (Join-Path $env:USERPROFILE 'Downloads'),
+        [Environment]::GetFolderPath('Desktop'),
+        [Environment]::GetFolderPath('MyDocuments')
+      )) {
+        if (-not $root -or -not (Test-Path $root)) { continue }
+        $hit = Get-ChildItem -Path $root -Filter $zipName -Recurse -ErrorAction SilentlyContinue |
+          Sort-Object LastWriteTime -Descending |
+          Select-Object -First 1
+        if ($hit) { $zipFile = $hit.FullName; break }
+      }
+    }
+    if (-not $zipFile) {
+      throw "This was opened from inside the zip. Click Extract all, open the new folder, then double-click Install.bat."
+    }
+    $package = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\package'
+    if (Test-Path $package) { Remove-Item $package -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $package | Out-Null
+    Expand-Archive -Path $zipFile -DestinationPath $package -Force
+    $Source = $package
   }
   Write-Host "Installing Almahy Attendance → $Dest"
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null

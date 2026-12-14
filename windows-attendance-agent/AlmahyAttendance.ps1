@@ -71,6 +71,50 @@ function Get-StringField($Node, [string]$Name) {
   return [string]$value
 }
 
+function Find-DownloadedZip([string]$Dir) {
+  $name = $null
+  if ($Dir -match '\\Temp\\[^\\]*_(.+\.zip)(?:\.[^\\]+)?$') { $name = $Matches[1] }
+  if (-not $name) { return $null }
+  $roots = @(
+    (Join-Path $env:USERPROFILE 'Downloads'),
+    [Environment]::GetFolderPath('Desktop'),
+    [Environment]::GetFolderPath('MyDocuments')
+  )
+  foreach ($root in $roots) {
+    if (-not $root -or -not (Test-Path $root)) { continue }
+    $hit = Get-ChildItem -Path $root -Filter $name -Recurse -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending |
+      Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+  }
+  return $null
+}
+
+# Double-clicking the app inside the zip only unpacks this file. Pull the whole zip out, then install.
+if ($ScriptDir -match '\\Temp\\' -and $ScriptDir -match '\.zip') {
+  $zipFile = Find-DownloadedZip $ScriptDir
+  if (-not $zipFile) {
+    [Windows.Forms.MessageBox]::Show(
+      "This was opened from inside the zip, so the setup files were left behind.`n`nClick Extract all, open the new folder, then double-click Install.bat.",
+      'Almahy Attendance',
+      'OK',
+      'Error'
+    ) | Out-Null
+    exit 1
+  }
+  $package = Join-Path $env:LOCALAPPDATA 'AlmahyAttendance\package'
+  if (Test-Path $package) { Remove-Item $package -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $package | Out-Null
+  Expand-Archive -Path $zipFile -DestinationPath $package -Force
+  $bat = Join-Path $package 'Install.bat'
+  if (Test-Path $bat) {
+    Start-Process -FilePath $bat -WorkingDirectory $package
+  } else {
+    Start-Process -FilePath (Join-Path $package 'AlmahyAttendance.exe') -WorkingDirectory $package
+  }
+  exit 0
+}
+
 # Only one background instance
 $script:SingleInstance = $null
 try {
