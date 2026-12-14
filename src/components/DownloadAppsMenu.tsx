@@ -29,7 +29,10 @@ export function DownloadAppsMenu() {
     if (window.matchMedia('(display-mode: standalone)').matches) setInstalled(true);
     const queued = (window as Window & { __almahyInstall?: InstallPrompt }).__almahyInstall;
     if (queued) setInstallEvt(queued);
-    const onPrompt = (e: Event) => setInstallEvt(e as InstallPrompt);
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e as InstallPrompt);
+    };
     const onInstalled = () => {
       setInstalled(true);
       setInstallEvt(null);
@@ -104,7 +107,9 @@ export function DownloadAppsMenu() {
     if (installed) return;
     if (staffOnly && !ensureWebAppManifest('portal')) return;
     if (!installEvt) {
-      setInstallHint('Use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen.');
+      setInstallHint(
+        'This tab is the website. If Chrome does not ask to install, Almahy Desk is already installed — open it from the Start menu. If that old one still opens as a normal tab, remove Almahy Desk from Chrome’s apps and click Install web app again.',
+      );
       return;
     }
     await installEvt.prompt();
@@ -116,6 +121,12 @@ export function DownloadAppsMenu() {
 
   return (
     <div className="dl-menu" ref={wrapRef}>
+      {!installed ? (
+        <button type="button" className="btn primary" onClick={() => void installWebApp()}>
+          Install web app
+        </button>
+      ) : null}
+      {installHint ? <p className="dl-menu-hint dl-menu-hint--bar">{installHint}</p> : null}
       <button
         type="button"
         className="btn"
