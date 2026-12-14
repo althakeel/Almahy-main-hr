@@ -4,6 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Staff & Visa Desk · Al Mahy Legal Service',
   description: 'HR staff register, visas, leave and attendance',
+  manifest: '/manifest.webmanifest',
   icons: {
     icon: [
       { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
@@ -32,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var links=document.querySelectorAll('link[rel="manifest"]');for(var i=0;i<links.length;i++)links[i].remove();window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();});})();`,
+            __html: `(function(){function setManifest(){var href='/manifest.webmanifest';if(location.pathname.indexOf('/attend')===0)href='/manifest-attend.webmanifest';else if(location.hash==='#portal')href='/manifest-portal.webmanifest';var links=document.querySelectorAll('link[rel="manifest"]');if(!links.length){var l=document.createElement('link');l.rel='manifest';l.href=href;document.head.appendChild(l);}else{for(var i=0;i<links.length;i++)links[i].href=href;}}setManifest();window.addEventListener('hashchange',setManifest);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');})();`,
           }}
         />
       </head>

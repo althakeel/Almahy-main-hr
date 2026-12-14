@@ -135,6 +135,8 @@ export interface Employee {
   uid?: string;
   /** A 4-digit desk login code is set for this staff member. The code itself is not stored here. */
   pinSet?: boolean;
+  /** Last desk password set for this person's email. Owner can view it on Access. */
+  deskPassword?: string;
   /** Staff profile photo (Firebase Storage download URL) */
   photoURL?: string;
   notes?: string;

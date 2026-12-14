@@ -5,7 +5,8 @@
   "description": "Leave, attendance and your staff desk",
   "start_url": "/#portal",
   "scope": "/",
-  "display": "browser",
+  "display": "standalone",
+  "display_override": ["browser"],
   "background_color": "#fff8f0",
   "theme_color": "#fff8f0",
   "icons": [

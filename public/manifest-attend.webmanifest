@@ -5,7 +5,8 @@
   "description": "Check in and out from phone or browser",
   "start_url": "/attend",
   "scope": "/attend",
-  "display": "browser",
+  "display": "standalone",
+  "display_override": ["browser"],
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "icons": [
