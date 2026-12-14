@@ -131,7 +131,7 @@ export function DownloadAppsMenu() {
             onClick={() => void downloadMine()}
           >
             <strong>{mineBusy ? 'Preparing your app…' : 'Download my app'}</strong>
-            <span>Unzip, double-click Install.bat, and choose Yes so it can track this laptop.</span>
+            <span>Click Extract all, open the new folder, then double-click Install.bat and choose Yes. Do not open the app from inside the zip.</span>
           </button>
           {mineErr ? <p className="dl-menu-hint">{mineErr}</p> : null}
         </div>

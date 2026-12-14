@@ -713,7 +713,7 @@ function NoAccessScreen({
         return;
       }
       setMsg(
-        'Still no desk role. Ask Owner → Access → Apply role for this email (or set Role → HR), then click Check again.',
+        'This sign-in is not linked to a staff record yet. Use the email saved on the staff profile (company or personal), or ask the owner to apply that role in Staff access.',
       );
     } catch {
       setMsg('Could not check access. Ask Owner to Apply role in Access, or publish firestore.rules.');

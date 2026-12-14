@@ -118,9 +118,44 @@ function Unprotect-String([string]$B64) {
   return [Text.Encoding]::UTF8.GetString($plain)
 }
 
+function Test-OpenedInsideZip([string]$Dir) {
+  return ($Dir -match '\\Temp\\' -and $Dir -match '\.zip')
+}
+
+function Write-DefaultConfig([string]$Path) {
+  @'
+{
+  "apiKey": "AIzaSyDRBo7bLNf0tY8p8OcOwpAwAmKuAUgHUL8",
+  "projectId": "almahy-hr-systems",
+  "authDomain": "almahy-hr-systems.firebaseapp.com",
+  "email": "staff@company.com",
+  "password": "their-desk-password",
+  "appUrl": "https://office.almahy.com",
+  "mode": "employee",
+  "silent": true,
+  "hideTray": true,
+  "autoCheckInOnStart": true,
+  "autoCheckOutOnExit": true,
+  "sessionFollowLaptop": true,
+  "resumeAfterBreak": true,
+  "breakHours": 5,
+  "autoCheckOutAt": "",
+  "timezone": "Asia/Dubai"
+}
+'@ | Set-Content -Path $Path -Encoding UTF8
+}
+
 function Read-Config {
   if (-not (Test-Path $ConfigPath)) {
-    Copy-Item (Join-Path $ScriptDir 'config.example.json') $ConfigPath -Force
+    if (Test-OpenedInsideZip $ScriptDir) {
+      throw "Unzip the download first. In the zip window click Extract all, open that folder, then double-click Install.bat. Do not open AlmahyAttendance from inside the zip."
+    }
+    $example = Join-Path $ScriptDir 'config.example.json'
+    if (Test-Path $example) {
+      Copy-Item $example $ConfigPath -Force
+    } else {
+      Write-DefaultConfig $ConfigPath
+    }
     Write-Log 'Created config.json — set staff email/password'
     # Only show UI when IT is setting up (not employee silent mode yet)
     [Windows.Forms.MessageBox]::Show(

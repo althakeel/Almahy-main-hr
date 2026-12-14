@@ -78,6 +78,9 @@ if ($AllUsers -and $IsAdmin) {
 $RunName = 'AlmahyAttendance'
 
 try {
+  if ($Source -match '\\Temp\\' -and $Source -match '\.zip') {
+    throw "This was opened from inside the zip. Click Extract all, open the new folder, then double-click Install.bat. Do not run the app from inside the zip."
+  }
   Write-Host "Installing Almahy Attendance → $Dest"
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 

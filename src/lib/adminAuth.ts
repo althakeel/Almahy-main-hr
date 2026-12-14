@@ -63,6 +63,107 @@ export async function getAdminAuth(): Promise<AdminAuth | null> {
   }
 }
 
+/** Grant a desk role only when this email is already an invite or a staff record. */
+export async function grantStaffAccessByEmail(
+  uid: string,
+  email: string,
+  name?: string,
+): Promise<{ ok: true; role: 'hr' | 'employee'; name: string; code?: string } | { ok: false; error: string }> {
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const db = getFirestore();
+  const now = new Date().toISOString();
+  const clean = email.trim().toLowerCase();
+  if (!clean) return { ok: false, error: 'No email on this sign-in' };
+
+  const userRef = db.collection('users').doc(uid);
+  const userSnap = await userRef.get();
+  const prev = userSnap.exists ? String(userSnap.data()?.role || '') : '';
+  if (prev === 'owner' || prev === 'hr') {
+    return { ok: true, role: prev, name: name || String(userSnap.data()?.displayName || clean) };
+  }
+
+  let role: 'hr' | 'employee' | null = null;
+  let staffName = name || '';
+  let code = '';
+
+  const invite = await db.collection('invites').doc(clean).get();
+  if (invite.exists) {
+    const data = invite.data() || {};
+    const status = String(data.status || '');
+    const inviteRole = String(data.role || '');
+    if ((status === 'pending' || status === 'accepted') && (inviteRole === 'hr' || inviteRole === 'employee')) {
+      role = inviteRole;
+      staffName = staffName || String(data.empName || '');
+      code = String(data.empCode || '');
+      if (status === 'pending') {
+        await invite.ref.set(
+          { status: 'accepted', acceptedAt: now, acceptedUid: uid },
+          { merge: true },
+        );
+      }
+    }
+  }
+
+  const emps = await db.collection('employees').get();
+  let linked: ReturnType<ReturnType<typeof db.collection>['doc']> | null = null;
+  for (const row of emps.docs) {
+    const data = row.data();
+    const emails = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+    if (!emails.includes(clean)) continue;
+    if (data.uid && data.uid !== uid) continue;
+    linked = row.ref;
+    staffName = staffName || String(data.name || '');
+    code = code || row.id;
+    if (!role) role = 'employee';
+    break;
+  }
+
+  if (!linked) {
+    try {
+      const { readFileSync } = await import('fs');
+      const { join } = await import('path');
+      const raw = readFileSync(join(process.cwd(), 'public', 'data', 'register-cache.json'), 'utf8');
+      const parsed = JSON.parse(raw) as { employees?: { code?: string; name?: string; mail_c?: string; mail_p?: string; uid?: string }[] };
+      const hit = (parsed.employees || []).find((e) => {
+        const a = (e.mail_c || '').trim().toLowerCase();
+        const b = (e.mail_p || '').trim().toLowerCase();
+        return a === clean || b === clean;
+      });
+      if (hit?.code) {
+        const ref = db.collection('employees').doc(hit.code);
+        const snap = await ref.get();
+        const taken = snap.exists ? String(snap.data()?.uid || '') : '';
+        if (!taken || taken === uid) {
+          linked = ref;
+          staffName = staffName || hit.name || '';
+          code = code || hit.code;
+          if (!role) role = 'employee';
+        }
+      }
+    } catch {
+      /* cache is optional */
+    }
+  }
+
+  if (!role) return { ok: false, error: 'This email is not on the staff register.' };
+
+  await userRef.set(
+    {
+      uid,
+      email: clean,
+      displayName: staffName || String(userSnap.data()?.displayName || '') || clean,
+      role,
+      updatedAt: now,
+      ...(userSnap.exists ? {} : { createdAt: now }),
+    },
+    { merge: true },
+  );
+  if (linked) {
+    await linked.set({ uid, updatedAt: now, updatedBy: uid }, { merge: true });
+  }
+  return { ok: true, role, name: staffName || clean, code: code || undefined };
+}
+
 /** Write the Access row and staff link so a new login shows in Staff access and can open the desk. */
 export async function grantEmployeeAccess(uid: string, email: string, name?: string): Promise<void> {
   const { getFirestore } = await import('firebase-admin/firestore');

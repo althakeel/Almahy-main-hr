@@ -83,7 +83,7 @@ export async function ensureUserSkeleton(
     await updateDoc(ref, patch as any);
     let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
     if (!asOwner && (role === 'none' || !role)) {
-      const claimed = await raceMs(claimInviteForEmail(email, uid), 8000);
+      const claimed = await raceMs(claimInviteForEmail(email, uid), 6000);
       if (claimed) return claimed;
     }
     return {
@@ -896,6 +896,33 @@ async function linkInviteEmployee(email: string, uid: string): Promise<void> {
   }
 }
 
+async function claimDeskOnServer(): Promise<UserProfile | null> {
+  if (typeof window === 'undefined') return null;
+  const { auth } = await import('./firebase');
+  const user = auth.currentUser;
+  if (!user) return null;
+  const token = await user.getIdToken();
+  const res = await fetch('/api/claim-desk', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    role?: UserProfile['role'];
+    name?: string;
+    email?: string;
+  };
+  if (!res.ok || !data.ok || !data.role || data.role === 'none') return null;
+  return {
+    uid: user.uid,
+    email: data.email || user.email || '',
+    displayName: data.name || user.displayName || user.email || '',
+    role: data.role,
+    createdAt: nowISO(),
+    updatedAt: nowISO(),
+  };
+}
+
 /** Apply invite matching this email (pending or stuck-accepted) + optional employee link. */
 export async function claimInviteForEmail(email: string, uid: string): Promise<UserProfile | null> {
   const normalized = email.trim().toLowerCase();
@@ -941,7 +968,11 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
         };
       }
     }
-    // No invite → quick Firebase employee match only (skip heavy sheet download)
+    // No invite. The signed-in person may already be on the staff register
+    // (company or personal email). That lookup runs on the server so a new
+    // login is not blocked from reading the staff list.
+    const granted = await raceMs(claimDeskOnServer(), 5000);
+    if (granted) return granted;
     return claimAccessByStaffEmail(normalized, uid, { skipSheet: true });
   } catch (e) {
     console.warn('claimInviteForEmail', e);
