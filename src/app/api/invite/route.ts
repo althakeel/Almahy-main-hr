@@ -197,16 +197,12 @@ export async function POST(req: Request) {
     const password = NEW_STAFF_PASSWORD;
     let mailedPassword = '';
     let accountNote: string | undefined;
-    const adminSet = await setEmployeePassword(email, password, body.empName, { onlyIfMissing: true });
+    const adminSet = await setEmployeePassword(email, password, body.empName);
     if (adminSet.ok) {
-      if (adminSet.passwordSet) {
-        mailedPassword = password;
-        accountNote = adminSet.created
-          ? 'New login created. Sign in with this email and the invited password.'
-          : 'Password added. Their existing Google sign-in still works.';
-      } else {
-        accountNote = 'This email already has a password. It was not changed.';
-      }
+      mailedPassword = password;
+      accountNote = adminSet.created
+        ? 'New login created. Sign in with this email and the staff password.'
+        : 'Password set to the staff default. Google sign-in still works.';
     } else {
       const created = await createFirebaseEmailUser(email, password);
       if (!created.ok) {

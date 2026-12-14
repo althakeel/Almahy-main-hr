@@ -279,8 +279,8 @@ export function InviteStaffPanel() {
       if (sent.length && !failed.length) {
         setNote(
           sent.length === 1
-            ? `Invitation emailed to ${sent[0]}. Sign in with that email and !A123456 if they did not already have a password.`
-            : `Invitations emailed to ${sent.length} people. New logins use !A123456. Existing passwords were left as they are.`,
+            ? `Invitation emailed to ${sent[0]}. Sign in with that email and !A123456.`
+            : `Invitations emailed to ${sent.length} people. Each one signs in with their email and !A123456.`,
         );
         setErr(null);
         setLastGmail(null);
@@ -331,9 +331,8 @@ export function InviteStaffPanel() {
     <div className="panel stack">
       <h3>Admin invite</h3>
       <p className="muted">
-        Send an invitation from <strong>promotion@almahy.com</strong>. A new person can sign in with
-        their email and the password <strong>!A123456</strong>. Someone who already has a password keeps
-        it, and Google sign-in stays as it is.
+        Send an invitation from <strong>promotion@almahy.com</strong>. Every employee signs in with
+        their email and the password <strong>!A123456</strong>. Google sign-in still works.
       </p>
       <label>
         Search staff
@@ -445,8 +444,7 @@ export function InviteStaffPanel() {
       </div>
       <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
         Search, tick one or more people, then invite them. Each selected person is linked to their own
-        staff record and emailed. On the login page choose email, enter their email, and use !A123456
-        when this invite created the login.
+        staff record and emailed. On the login page choose email, enter their email, and use !A123456.
       </p>
       {err && (
         <div className="error-box" role="alert">
