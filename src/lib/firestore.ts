@@ -89,8 +89,8 @@ export async function ensureUserSkeleton(
     }
     let role: UserProfile['role'] = asOwner ? 'owner' : data.role;
     if (!asOwner && (role === 'none' || !role)) {
-      const claimed = await raceMs(claimInviteForEmail(email, uid), 6000);
-      if (claimed) return claimed;
+      const claimed = await claimInviteForEmail(email, uid);
+      if (claimed?.role && claimed.role !== 'none') return claimed;
     }
     return {
       ...data,
@@ -102,9 +102,9 @@ export async function ensureUserSkeleton(
     } as UserProfile;
   }
 
-  let invitedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 2000);
+  let invitedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 4000);
   if (!asOwner && !invitedRole) {
-    const granted = await raceMs(claimDeskOnServer(), 8000);
+    const granted = await claimDeskOnServer();
     if (granted?.role && granted.role !== 'none') invitedRole = granted.role;
   }
   const profile: UserProfile = {
@@ -116,7 +116,7 @@ export async function ensureUserSkeleton(
     createdAt: nowISO(),
     updatedAt: nowISO(),
   };
-  await setDoc(ref, profile);
+  await setDoc(ref, profile, { merge: true });
   void setDoc(
     doc(db, 'portal', uid),
     { joinedAt: nowISO(), seenAt: nowISO() } satisfies PortalDoc,
@@ -490,61 +490,33 @@ export async function setUserRole(uid: string, role: UserProfile['role'], by: st
   });
 }
 
-/** Owner/HR: write invite.role onto the Firebase user for this email (main access path). */
-export async function applyInviteAccess(invite: StaffInvite, by: string): Promise<string> {
+/** Owner/HR: write invite.role onto the login for this email. Sign-in applies it if they have no account yet. */
+export async function applyInviteAccess(
+  invite: StaffInvite,
+  _by: string,
+): Promise<{ uid: string; waiting: boolean; message: string }> {
   const email = (invite.email || invite.id || '').trim().toLowerCase();
   if (!email) throw new Error('Invite has no email');
-  const role: UserProfile['role'] = invite.role === 'hr' ? 'hr' : 'employee';
-
-  const usersSnap = await getDocs(query(collection(db, 'users'), where('email', '==', email)));
-  const uids = new Set(usersSnap.docs.map((d) => d.id));
-  if (invite.acceptedUid) uids.add(invite.acceptedUid);
-  if (!uids.size) {
-    throw new Error(
-      'That person has not signed in yet. Ask them to open the desk once, then click Apply role again.',
-    );
-  }
-
-  for (const uid of uids) {
-    await updateDoc(doc(db, 'users', uid), {
-      role,
+  const { auth } = await import('./firebase');
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Sign in again, then apply the role.');
+  const res = await fetch('/api/apply-invite', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
       email,
-      updatedAt: nowISO(),
-    });
-  }
-  const uid = usersSnap.docs[0]?.id || invite.acceptedUid || '';
-  if (invite.empCode) {
-    try {
-      await linkEmployeeLogin(invite.empCode, uid, by, invite.empName || invite.empCode);
-    } catch (e) {
-      console.warn('applyInviteAccess link', e);
-    }
-  }
-  if (invite.status !== 'accepted') {
-    try {
-      await updateDoc(doc(db, 'invites', email), {
-        status: 'accepted',
-        acceptedAt: nowISO(),
-        acceptedUid: uid,
-      });
-    } catch {
-      /* ignore */
-    }
-  } else if (invite.acceptedUid !== uid) {
-    try {
-      await updateDoc(doc(db, 'invites', email), { acceptedUid: uid, acceptedAt: nowISO() });
-    } catch {
-      /* ignore */
-    }
-  }
-  await writeAudit({
-    by,
-    action: 'update',
-    path: `users/${uid}`,
-    name: email,
-    changes: [{ field: 'role', from: null, to: role }],
+      role: invite.role === 'hr' ? 'hr' : 'employee',
+      empCode: invite.empCode || '',
+      empName: invite.empName || '',
+    }),
   });
-  return uid;
+  const data = (await res.json()) as { ok?: boolean; error?: string; uid?: string; waiting?: boolean; message?: string };
+  if (!res.ok || !data.ok) throw new Error(data.error || 'Could not apply the role');
+  return {
+    uid: data.uid || '',
+    waiting: !!data.waiting,
+    message: data.message || `${email} now has ${invite.role} access.`,
+  };
 }
 
 /** Reset invite to pending so the person can claim again from Firebase. */
@@ -938,7 +910,7 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
   try {
-    const granted = await raceMs(claimDeskOnServer(), 8000);
+    const granted = await claimDeskOnServer();
     if (granted?.role && granted.role !== 'none') return granted;
     const inviteSnap = await getDoc(doc(db, 'invites', normalized));
     if (inviteSnap.exists()) {

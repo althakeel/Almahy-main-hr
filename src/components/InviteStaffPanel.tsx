@@ -556,10 +556,8 @@ export function InviteStaffPanel() {
                             setNote(null);
                             setApplyId(i.id);
                             void applyInviteAccess(i, user.uid)
-                              .then(() => {
-                                setNote(
-                                  `Done — ${i.email} now has ${i.role} access. If their screen still says Access pending, they should refresh the page once.`,
-                                );
+                              .then((result) => {
+                                setNote(result.message);
                               })
                               .catch((e) => setErr(firestoreHint(e)))
                               .finally(() => setApplyId(null));

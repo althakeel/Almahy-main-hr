@@ -70,6 +70,63 @@ export async function getAdminAuth(): Promise<AdminAuth | null> {
   }
 }
 
+/** Write an invite's role now if this email already has a login. Otherwise sign-in applies it. */
+export async function applyInvitedRole(input: {
+  email: string;
+  role: 'hr' | 'employee';
+  empCode?: string;
+  empName?: string;
+}): Promise<{ ok: true; waiting: boolean; uid: string; message: string } | { ok: false; error: string }> {
+  const auth = await getAdminAuth();
+  if (!auth) return { ok: false, error: 'The desk cannot apply a role yet.' };
+  const clean = input.email.trim().toLowerCase();
+  if (!clean) return { ok: false, error: 'Invite has no email' };
+  const role = input.role === 'hr' ? 'hr' : 'employee';
+  try {
+    const existing = await auth.getUserByEmail(clean);
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const db = getFirestore();
+    const now = new Date().toISOString();
+    await db.collection('users').doc(existing.uid).set(
+      {
+        uid: existing.uid,
+        email: clean,
+        displayName: input.empName || existing.displayName || clean,
+        role,
+        updatedAt: now,
+      },
+      { merge: true },
+    );
+    if (input.empCode) {
+      await db.collection('employees').doc(input.empCode).set(
+        { uid: existing.uid, updatedAt: now, updatedBy: existing.uid },
+        { merge: true },
+      );
+    }
+    await db.collection('invites').doc(clean).set(
+      { status: 'accepted', acceptedAt: now, acceptedUid: existing.uid },
+      { merge: true },
+    );
+    return {
+      ok: true,
+      waiting: false,
+      uid: existing.uid,
+      message: `${clean} now has ${role} access. If their screen still says Access pending, they should refresh once.`,
+    };
+  } catch (e) {
+    const code = (e as { code?: string }).code || '';
+    if (code === 'auth/user-not-found') {
+      return {
+        ok: true,
+        waiting: true,
+        uid: '',
+        message: `${clean} has not opened the desk yet. When they sign in with this email, ${role} access is applied automatically. You do not need to click Apply role again.`,
+      };
+    }
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not apply the role' };
+  }
+}
+
 /** Grant a desk role only when this email is already an invite or a staff record. */
 export async function grantStaffAccessByEmail(
   uid: string,
