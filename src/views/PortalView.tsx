@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { EmployeePicker } from '../components/EmployeePicker';
-import { InstallAttendanceApp } from '../components/InstallAttendanceApp';
 import {
   listenAttMonth,
   listenPortal,
@@ -492,20 +491,6 @@ export function PortalView() {
         </div>
       </div>}
 
-      <div className="panel stack">
-        <h3 style={{ margin: 0 }}>Install web app</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          Put this desk on your phone home screen or computer. It opens as its own app and uses the same sign-in.
-        </p>
-        <InstallAttendanceApp
-          manifest="portal"
-          button="Install web app"
-          installedText="Staff desk is installed. Open it from your home screen, Start menu, or desktop."
-          guide="Adds the staff desk as its own app. On iPhone, tap Share, then Add to Home Screen."
-          missing="In Chrome or Edge, use the install icon in the address bar. On iPhone, tap Share, then Add to Home Screen."
-        />
-      </div>
-
       <div className="portal-desk-tabs" role="tablist" aria-label="Staff requests">
         <button
           type="button"
@@ -726,7 +711,13 @@ export function PortalView() {
                       key={t}
                       type="button"
                       className={`leave-type ${on ? 'on' : ''}`}
-                      onClick={() => setType(t)}
+                      onClick={() => {
+                        setType(t);
+                        if (t === 'Immediate Emergency Leave') {
+                          setStart(today);
+                          setEnd((current) => (current < today ? today : current));
+                        }
+                      }}
                     >
                       <span className="leave-check">{on ? '☑' : '☐'}</span>
                       {short}
@@ -734,6 +725,11 @@ export function PortalView() {
                   );
                 })}
               </div>
+              {type === 'Immediate Emergency Leave' ? (
+                <p className="muted" style={{ margin: '0.15rem 0 0.75rem' }}>
+                  Starts today. HR is told this leave is immediate.
+                </p>
+              ) : null}
             </div>
             <div className="form-grid">
               <label>

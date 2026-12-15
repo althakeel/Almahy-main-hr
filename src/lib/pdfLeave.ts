@@ -12,6 +12,7 @@ const LINE: [number, number, number] = [144, 220, 202];
 const TYPE_LABELS: { full: string; short: string }[] = [
   { full: 'Annual Leave', short: 'Annual' },
   { full: 'Sick Leave', short: 'Sick' },
+  { full: 'Immediate Emergency Leave', short: 'Immediate' },
   { full: 'Emergency Leave', short: 'Emergency' },
   { full: 'Unpaid Leave', short: 'Unpaid' },
   { full: 'Maternity Leave', short: 'Maternity' },
@@ -208,9 +209,11 @@ export function downloadLeavePdf(
       x += gap;
     }
   };
-  drawTypeRow(TYPE_LABELS.slice(0, 5), 36);
+  drawTypeRow(TYPE_LABELS.slice(0, 4), 45);
   y += 6;
-  drawTypeRow(TYPE_LABELS.slice(5), 36);
+  drawTypeRow(TYPE_LABELS.slice(4, 8), 45);
+  y += 6;
+  drawTypeRow(TYPE_LABELS.slice(8), 45);
   y += 8;
 
   const countLabel =

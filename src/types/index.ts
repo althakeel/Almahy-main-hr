@@ -24,6 +24,7 @@ export type CancelStatus = 'Cancelled' | 'Not Cancelled' | 'Unknown' | 'N/A';
 export type LeaveType =
   | 'Annual Leave'
   | 'Sick Leave'
+  | 'Immediate Emergency Leave'
   | 'Emergency Leave'
   | 'Unpaid Leave'
   | 'Maternity Leave'
@@ -488,6 +489,7 @@ export const WORKING_STATUSES: EmployeeStatus[] = ['Active', 'Remote Contract', 
 export const LEAVE_TYPES: LeaveType[] = [
   'Annual Leave',
   'Sick Leave',
+  'Immediate Emergency Leave',
   'Emergency Leave',
   'Unpaid Leave',
   'Maternity Leave',
