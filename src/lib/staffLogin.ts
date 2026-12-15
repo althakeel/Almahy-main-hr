@@ -174,6 +174,42 @@ async function tokenForEmail(email: string): Promise<{ ok: true; customToken: st
   }
 }
 
+export async function saveStaffContact(
+  uid: string,
+  loginEmail: string | undefined,
+  mobile: string,
+  personalEmail: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const phone = mobile.trim();
+  const mail = personalEmail.trim().toLowerCase();
+  if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+    return { ok: false, error: 'Enter a valid personal email, or leave it blank.' };
+  }
+  const digits = phone.replace(/\D/g, '');
+  if (phone && digits.length < 7) {
+    return { ok: false, error: 'Enter a valid personal number, or leave it blank.' };
+  }
+  const staff = await findStaffForCaller(uid, loginEmail);
+  if (!staff?.code) {
+    return { ok: false, error: 'This login is not linked to a staff record, so the number and email cannot be saved.' };
+  }
+  const auth = await getAdminAuth();
+  if (!auth) {
+    return { ok: false, error: 'The desk cannot save contact details yet.' };
+  }
+  const { getFirestore } = await import('firebase-admin/firestore');
+  await getFirestore().collection('employees').doc(staff.code).set(
+    {
+      mob_p: phone,
+      mail_p: mail,
+      updatedAt: new Date().toISOString(),
+      updatedBy: uid,
+    },
+    { merge: true },
+  );
+  return { ok: true };
+}
+
 export async function loginWithStaffPassword(
   code: string,
   password: string,

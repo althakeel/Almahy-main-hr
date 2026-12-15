@@ -33,7 +33,7 @@ import { nowHM, nowISO, todayISO } from '../lib/dates';
 import { downloadLeavePdf } from '../lib/pdfLeave';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { uploadStaffPhoto } from '../lib/photoUpload';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
 function nextDay(iso: string): string {
@@ -100,14 +100,18 @@ export function PortalView() {
   const [myPin, setMyPin] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const [pinNote, setPinNote] = useState<string | null>(null);
+  const [personalMobile, setPersonalMobile] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
+  const [contactReady, setContactReady] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const saveLoginCode = async () => {
     if (!user) return;
     const password = myPassword.trim();
     const pin = myPin.trim();
-    if (!password && pin.length !== 4) {
-      setPinNote('Enter a new password, a 4-digit code, or both.');
+    const saveContact = contactReady || !!personalMobile.trim() || !!personalEmail.trim();
+    if (!password && pin.length !== 4 && !saveContact) {
+      setPinNote('Enter a password, a 4-digit code, or your personal number or email.');
       return;
     }
     if (password && password.length < 6) {
@@ -126,19 +130,34 @@ export function PortalView() {
     setPinNote(null);
     try {
       const token = await user.getIdToken();
-      const res = await fetch('/api/my-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ password, pin }),
-      });
-      const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save your login');
-      setMyPassword('');
-      setMyPasswordAgain('');
-      setMyPin('');
-      setPinNote(data.message || 'Saved.');
+      const notes: string[] = [];
+      if (saveContact) {
+        const res = await fetch('/api/my-contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ mobile: personalMobile, email: personalEmail }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save your number and email');
+        if (personalMobile.trim()) setContact(personalMobile.trim());
+        notes.push(data.message || 'Personal number and email saved.');
+      }
+      if (password || pin) {
+        const res = await fetch('/api/my-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ password, pin }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save your login');
+        setMyPassword('');
+        setMyPasswordAgain('');
+        setMyPin('');
+        notes.push(data.message || 'Login saved.');
+      }
+      setPinNote(notes.join(' '));
     } catch (e) {
-      setPinNote(e instanceof Error ? e.message : 'Could not save your login');
+      setPinNote(e instanceof Error ? e.message : 'Could not save your details');
     } finally {
       setPinBusy(false);
     }
@@ -175,6 +194,26 @@ export function PortalView() {
   useEffect(() => {
     if (!contact && sum?.mobile) setContact(sum.mobile);
   }, [sum?.mobile, contact]);
+
+  useEffect(() => {
+    const code = (sum?.code || sum?.emp || '').trim();
+    if (!user || !code || contactReady) return;
+    let cancel = false;
+    void getDoc(doc(db, 'employees', code))
+      .then((snap) => {
+        if (cancel) return;
+        const row = snap.data() as Employee | undefined;
+        setPersonalMobile(row?.mob_p || '');
+        setPersonalEmail(row?.mail_p || '');
+        setContactReady(true);
+      })
+      .catch(() => {
+        if (!cancel) setContactReady(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [user, sum?.code, sum?.emp, contactReady]);
 
   useEffect(() => {
     if (!resignContact && sum?.mobile) setResignContact(sum.mobile);
@@ -558,12 +597,32 @@ export function PortalView() {
       </div>
 
       <div className="panel stack">
-        <h3 style={{ margin: 0 }}>Your password and code</h3>
+        <h3 style={{ margin: 0 }}>Your password and contact</h3>
         <p className="muted" style={{ margin: 0 }}>
-          Change the password for {user?.email || 'this sign-in'}, and the 4-digit code for your staff ID.
-          Leave a box empty if you only want to change the other one.
+          Update your personal number and personal email, the password for {user?.email || 'this sign-in'}, and the
+          4-digit code for your staff ID. Leave a password box empty if you only want to change your contact details.
         </p>
         <div className="form-grid">
+          <label>
+            Personal number
+            <input
+              type="tel"
+              value={personalMobile}
+              autoComplete="tel"
+              placeholder="05x xxx xxxx"
+              onChange={(e) => setPersonalMobile(e.target.value)}
+            />
+          </label>
+          <label>
+            Personal email
+            <input
+              type="email"
+              value={personalEmail}
+              autoComplete="email"
+              placeholder="you@email.com"
+              onChange={(e) => setPersonalEmail(e.target.value)}
+            />
+          </label>
           <label>
             New password
             <input
