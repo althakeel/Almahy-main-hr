@@ -53,6 +53,7 @@ function hashToTab(): TabId {
     'access',
     'setup',
     'portal',
+    'profile',
   ];
   return (allowed.includes(h as TabId) ? h : 'alerts') as TabId;
 }
@@ -107,7 +108,7 @@ function Shell() {
   }, []);
 
   useEffect(() => {
-    if (role === 'employee' && tab !== 'portal') {
+    if (role === 'employee' && tab !== 'portal' && tab !== 'profile') {
       location.hash = 'portal';
       setTab('portal');
     }
@@ -592,6 +593,15 @@ function AppBody({
               }}
             />
           ) : null}
+          {role === 'employee' ? (
+            <button
+              type="button"
+              className={`btn ${tab === 'profile' ? 'primary' : ''}`}
+              onClick={() => go('profile')}
+            >
+              Profile
+            </button>
+          ) : null}
           <DownloadAppsMenu />
           <button type="button" className="btn ghost" onClick={() => setConfirmLogout(true)}>
             Sign out
@@ -634,6 +644,8 @@ function AppBody({
         )}
         {!data.ready && canEditHr ? (
           <p className="muted">Loading register…</p>
+        ) : role === 'employee' && tab === 'profile' ? (
+          <PortalView screen="profile" />
         ) : role === 'employee' || tab === 'portal' ? (
           <PortalView />
         ) : tab === 'alerts' ? (

@@ -60,7 +60,7 @@ function approvalLine(r: StaffRequest): string {
   ].join(' · ');
 }
 
-export function PortalView() {
+export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } = {}) {
   const { user, profile } = useAuth();
   const { employees } = useData();
   const [portal, setPortal] = useState<PortalDoc>({});
@@ -102,6 +102,8 @@ export function PortalView() {
   const [pinNote, setPinNote] = useState<string | null>(null);
   const [personalMobile, setPersonalMobile] = useState('');
   const [personalEmail, setPersonalEmail] = useState('');
+  const [deskPassword, setDeskPassword] = useState('');
+  const [pinSet, setPinSet] = useState(false);
   const [contactReady, setContactReady] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -150,6 +152,8 @@ export function PortalView() {
         });
         const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
         if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save your login');
+        if (password) setDeskPassword(password);
+        if (pin) setPinSet(true);
         setMyPassword('');
         setMyPasswordAgain('');
         setMyPin('');
@@ -205,6 +209,8 @@ export function PortalView() {
         const row = snap.data() as Employee | undefined;
         setPersonalMobile(row?.mob_p || '');
         setPersonalEmail(row?.mail_p || '');
+        setDeskPassword(row?.deskPassword || '');
+        setPinSet(!!row?.pinSet);
         setContactReady(true);
       })
       .catch(() => {
@@ -483,6 +489,97 @@ export function PortalView() {
     }
   };
 
+  const profileCard = (
+    <div className="panel stack">
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3 style={{ margin: 0 }}>Profile</h3>
+        <a className="btn" href="#portal">
+          Back to desk
+        </a>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>
+        Your sign-in, personal contact, desk password, and 4-digit code. Leave a new password or code blank if you
+        only want to change your number or email.
+      </p>
+      <div className="form-grid">
+        <label>
+          Sign-in email
+          <input value={user?.email || ''} readOnly />
+        </label>
+        <label>
+          Personal email
+          <input
+            type="email"
+            value={personalEmail}
+            autoComplete="email"
+            placeholder="you@email.com"
+            onChange={(e) => setPersonalEmail(e.target.value)}
+          />
+        </label>
+        <label>
+          Personal number
+          <input
+            type="tel"
+            value={personalMobile}
+            autoComplete="tel"
+            placeholder="05x xxx xxxx"
+            onChange={(e) => setPersonalMobile(e.target.value)}
+          />
+        </label>
+        <label>
+          Current password
+          <input value={deskPassword || 'Not saved on your record yet'} readOnly />
+        </label>
+        <label>
+          4-digit code
+          <input value={pinSet ? 'A code is set' : 'No code yet'} readOnly />
+        </label>
+        <label>
+          New password
+          <input
+            type="password"
+            value={myPassword}
+            autoComplete="new-password"
+            onChange={(e) => setMyPassword(e.target.value)}
+          />
+        </label>
+        <label>
+          Repeat password
+          <input
+            type="password"
+            value={myPasswordAgain}
+            autoComplete="new-password"
+            onChange={(e) => setMyPasswordAgain(e.target.value)}
+          />
+        </label>
+        <label>
+          New 4-digit code
+          <input
+            inputMode="numeric"
+            maxLength={4}
+            value={myPin}
+            placeholder="4 digits"
+            onChange={(e) => setMyPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          />
+        </label>
+      </div>
+      <div className="row">
+        <button type="button" className="btn primary" disabled={pinBusy} onClick={() => void saveLoginCode()}>
+          {pinBusy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {pinNote ? <p className="muted" style={{ margin: 0 }}>{pinNote}</p> : null}
+    </div>
+  );
+
+  if (screen === 'profile') {
+    return (
+      <div className="stack" style={{ maxWidth: 820, margin: '0 auto' }}>
+        {profileCard}
+      </div>
+    );
+  }
+
   return (
     <div className="stack" style={{ maxWidth: 820, margin: '0 auto' }}>
       {desk === 'home' && <div className="portal-profile">
@@ -594,70 +691,6 @@ export function PortalView() {
             Check out
           </button>
         </div>
-      </div>
-
-      <div className="panel stack">
-        <h3 style={{ margin: 0 }}>Your password and contact</h3>
-        <p className="muted" style={{ margin: 0 }}>
-          Update your personal number and personal email, the password for {user?.email || 'this sign-in'}, and the
-          4-digit code for your staff ID. Leave a password box empty if you only want to change your contact details.
-        </p>
-        <div className="form-grid">
-          <label>
-            Personal number
-            <input
-              type="tel"
-              value={personalMobile}
-              autoComplete="tel"
-              placeholder="05x xxx xxxx"
-              onChange={(e) => setPersonalMobile(e.target.value)}
-            />
-          </label>
-          <label>
-            Personal email
-            <input
-              type="email"
-              value={personalEmail}
-              autoComplete="email"
-              placeholder="you@email.com"
-              onChange={(e) => setPersonalEmail(e.target.value)}
-            />
-          </label>
-          <label>
-            New password
-            <input
-              type="password"
-              value={myPassword}
-              autoComplete="new-password"
-              onChange={(e) => setMyPassword(e.target.value)}
-            />
-          </label>
-          <label>
-            Repeat password
-            <input
-              type="password"
-              value={myPasswordAgain}
-              autoComplete="new-password"
-              onChange={(e) => setMyPasswordAgain(e.target.value)}
-            />
-          </label>
-          <label>
-            New 4-digit code
-            <input
-              inputMode="numeric"
-              maxLength={4}
-              value={myPin}
-              placeholder="4 digits"
-              onChange={(e) => setMyPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            />
-          </label>
-        </div>
-        <div className="row">
-          <button type="button" className="btn primary" disabled={pinBusy} onClick={() => void saveLoginCode()}>
-            {pinBusy ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-        {pinNote ? <p className="muted" style={{ margin: 0 }}>{pinNote}</p> : null}
       </div>
 
       <div className="grid-cards">

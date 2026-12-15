@@ -408,7 +408,8 @@ export type TabId =
   | 'activity'
   | 'access'
   | 'setup'
-  | 'portal';
+  | 'portal'
+  | 'profile';
 
 export const DEFAULT_CONFIG: AppConfig = {
   th: { urg: 30, warn: 60, visit: 7, pass: 180, eid: 30, lab: 30 },
