@@ -592,21 +592,6 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
               {(firstName || 'A').slice(0, 1).toUpperCase()}
             </span>
           )}
-          <input
-            ref={photoInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            hidden
-            onChange={(e) => void onPickPhoto(e.target.files?.[0] || null)}
-          />
-          <button
-            type="button"
-            className="btn portal-photo-btn"
-            disabled={photoBusy}
-            onClick={() => photoInputRef.current?.click()}
-          >
-            {photoBusy ? 'Uploading…' : photoURL ? 'Change photo' : 'Upload photo'}
-          </button>
         </div>
         <div>
           <h1 className="display" style={{ fontSize: '2.4rem', margin: 0 }}>
@@ -622,8 +607,6 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
               resignation.
             </p>
           )}
-          {photoErr ? <p className="err" style={{ color: '#b33d32', margin: '0.35rem 0 0' }}>{photoErr}</p> : null}
-          {photoOk ? <p style={{ color: '#1f6b5c', margin: '0.35rem 0 0' }}>{photoOk}</p> : null}
         </div>
       </div>}
 

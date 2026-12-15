@@ -102,7 +102,11 @@ export async function ensureUserSkeleton(
     } as UserProfile;
   }
 
-  const invitedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 2000);
+  let invitedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 2000);
+  if (!asOwner && !invitedRole) {
+    const granted = await raceMs(claimDeskOnServer(), 8000);
+    if (granted?.role && granted.role !== 'none') invitedRole = granted.role;
+  }
   const profile: UserProfile = {
     uid,
     email,
@@ -934,6 +938,8 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
   try {
+    const granted = await raceMs(claimDeskOnServer(), 8000);
+    if (granted?.role && granted.role !== 'none') return granted;
     const inviteSnap = await getDoc(doc(db, 'invites', normalized));
     if (inviteSnap.exists()) {
       const invite = inviteSnap.data() as StaffInvite;
@@ -947,7 +953,7 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
           : null;
       if (role) {
         try {
-          await updateDoc(doc(db, 'users', uid), { role, updatedAt: nowISO(), email: normalized });
+          await updateDoc(doc(db, 'users', uid), { uid, role, updatedAt: nowISO(), email: normalized });
         } catch (e) {
           // Create path if user doc is missing fields / race
           console.warn('claim role update', e);
@@ -974,11 +980,6 @@ export async function claimInviteForEmail(email: string, uid: string): Promise<U
         };
       }
     }
-    // No invite. The signed-in person may already be on the staff register
-    // (company or personal email). That lookup runs on the server so a new
-    // login is not blocked from reading the staff list.
-    const granted = await raceMs(claimDeskOnServer(), 5000);
-    if (granted) return granted;
     return claimAccessByStaffEmail(normalized, uid, { skipSheet: true });
   } catch (e) {
     console.warn('claimInviteForEmail', e);
