@@ -22,6 +22,7 @@ import type {
   Employee,
   FamilyMember,
   InviteRole,
+  Role,
   Leave,
   PortalDoc,
   Quota,
@@ -102,7 +103,7 @@ export async function ensureUserSkeleton(
     } as UserProfile;
   }
 
-  let invitedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 4000);
+  let invitedRole: Role | null = asOwner ? null : await raceMs(peekPendingInviteRole(email), 4000);
   if (!asOwner && !invitedRole) {
     const granted = await claimDeskOnServer();
     if (granted?.role && granted.role !== 'none') invitedRole = granted.role;
