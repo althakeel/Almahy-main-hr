@@ -8,6 +8,7 @@ export const NEW_STAFF_PASSWORD = '!A123456';
 type AdminAuth = {
   getUserByEmail: (email: string) => Promise<{
     uid: string;
+    displayName?: string;
     providerData?: { providerId?: string }[];
   }>;
   updateUser: (uid: string, props: { password: string }) => Promise<unknown>;
