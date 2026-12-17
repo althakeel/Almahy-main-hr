@@ -146,6 +146,9 @@ export interface Employee {
   deskPassword?: string;
   /** Staff profile photo (Firebase Storage download URL) */
   photoURL?: string;
+  /** HR has cross-checked this employee record. */
+  verified?: boolean;
+  verifiedAt?: string;
   notes?: string;
   archived?: boolean;
   updatedAt?: string;

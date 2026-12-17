@@ -55,6 +55,12 @@ function isSheetLink(url: string): boolean {
   return /drive\.google\.com|docs\.google\.com/i.test(url);
 }
 
+function driveDownloadUrl(url: string): string {
+  const id = url.match(/\/file\/d\/([^/?]+)/)?.[1] || url.match(/[?&]id=([^&]+)/)?.[1];
+  if (id) return `https://drive.google.com/uc?export=download&id=${id}`;
+  return url;
+}
+
 function pdfThumb(url: string): string | null {
   if (!url.includes('ik.imagekit.io') || !url.toLowerCase().includes('.pdf')) return null;
   return `${url.split('?')[0].split('#')[0]}/ik-thumbnail.jpg`;
@@ -201,7 +207,7 @@ function DocFileCard({
   );
 }
 import { statusColor, visaStatus } from '../lib/visa';
-import { archiveEmployee, deleteEmployee, saveEmployee, saveEmployeeFileUrl } from '../lib/firestore';
+import { archiveEmployee, deleteEmployee, saveEmployee, saveEmployeeFileUrl, setEmployeeVerified } from '../lib/firestore';
 import { employeesToCsv, downloadText } from '../lib/csv';
 import { yearBalance } from '../lib/leave';
 import { todayISO } from '../lib/dates';
@@ -395,6 +401,45 @@ export function EmployeesView({
   }, [editing, baseline]);
 
   useEffect(() => {
+    if (!user || !editing?.code || isNew) return;
+    const code = editing.code;
+    let cancel = false;
+    void (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch(`/api/employee-doc?empCode=${encodeURIComponent(code)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = (await res.json()) as { ok?: boolean; files?: Record<string, string> };
+        if (cancel || !data.ok || !data.files) return;
+        const found = Object.entries(data.files).filter(([, url]) => url.startsWith('https://'));
+        if (!found.length) return;
+        setEditing((current) => {
+          if (!current || current.code !== code) return current;
+          const next = { ...current };
+          let changed = false;
+          for (const [key, url] of found) {
+            const field = key as 'f_pass' | 'f_visa' | 'f_eid' | 'f_lab' | 'f_con';
+            if (!next[field]) {
+              next[field] = url;
+              changed = true;
+            }
+          }
+          return changed ? next : current;
+        });
+        await Promise.all(
+          found.map(([key, url]) => saveEmployeeFileUrl(code, key, url, user.uid).catch(() => undefined)),
+        );
+      } catch {
+        /* the cards stay empty if ImageKit cannot be listed */
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [editing?.code, isNew, user]);
+
+  useEffect(() => {
     if (openCode) {
       const e = employees.find((x) => x.code === openCode);
       if (e) {
@@ -428,6 +473,19 @@ export function EmployeesView({
         return d !== 0 ? d : a.code.localeCompare(b.code);
       });
   }, [employees, q, status, company, visaFilter, showArchived, config.th]);
+
+  const markVerified = async (emp: Employee, verified: boolean) => {
+    if (!user) return;
+    try {
+      await setEmployeeVerified(emp.code, verified, user.uid);
+      if (editing?.code === emp.code) {
+        setEditing({ ...editing, verified, verifiedAt: verified ? new Date().toISOString() : undefined });
+      }
+      setToast({ message: verified ? `${emp.name} verified` : `${emp.name} is not verified`, kind: 'ok' });
+    } catch (e) {
+      setToast({ message: e instanceof Error ? e.message : 'Could not update verification', kind: 'error' });
+    }
+  };
 
   const onLeaveToday = (code: string) => {
     const t = todayISO();
@@ -487,8 +545,8 @@ export function EmployeesView({
       }
       setDirty(false);
       setBaseline(JSON.stringify(cleaned));
-      setEditing(null);
-      setToast({ message: isNew ? `Added ${name}` : `Saved ${name}`, kind: 'ok' });
+      setEditing(cleaned);
+      setToast({ message: isNew ? `Added ${name}` : 'Changes saved', kind: 'ok' });
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Save failed';
       setErr(msg);
@@ -502,7 +560,7 @@ export function EmployeesView({
 
   return (
     <div className="stack">
-      <Toast message={toast?.message || null} kind={toast?.kind || 'ok'} onDone={clearToast} />
+      <Toast message={toast?.message || null} kind={toast?.kind || 'ok'} onDone={clearToast} ms={4000} />
       {preview && (
         <div className="doc-preview" role="dialog" aria-modal="true" aria-label={preview.title}>
           <div className="doc-preview-bar">
@@ -691,6 +749,17 @@ export function EmployeesView({
                                 On leave
                               </span>
                             )}
+                            <button
+                              type="button"
+                              className={`pill ${e.verified ? 'pill-green' : 'pill-grey'}`}
+                              style={{ marginLeft: 6 }}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                void markVerified(e, !e.verified);
+                              }}
+                            >
+                              {e.verified ? 'Verified' : 'Verify'}
+                            </button>
                             {e.freelance ? (
                               <span className="pill pill-amber" style={{ marginLeft: 6 }}>
                                 Freelance
@@ -749,6 +818,7 @@ export function EmployeesView({
                 <strong>{e.name}</strong>
                 <div className="muted">
                   {e.code} · {e.cat}
+                  {e.verified ? ' · Verified' : ''}
                 </div>
               </button>
             ))}
@@ -778,6 +848,15 @@ export function EmployeesView({
           editing && (
             <div className="row">
               {dirty && <span className="save-hint">Unsaved changes</span>}
+              {!isNew && (
+                <button
+                  type="button"
+                  className={editing.verified ? 'btn' : 'btn primary'}
+                  onClick={() => void markVerified(editing, !editing.verified)}
+                >
+                  {editing.verified ? 'Verified' : 'Verify'}
+                </button>
+              )}
               <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
                 {saving ? 'Saving…' : dirty ? 'Save changes' : 'Save'}
               </button>
@@ -1252,10 +1331,15 @@ export function EmployeesView({
                   const link = (editing[key] as string) || '';
                   if (!isSheetLink(link)) return null;
                   return (
-                    <a key={key} className="doc-drive" href={link} target="_blank" rel="noreferrer">
-                      <span>{label}</span>
-                      <small>{link.replace(/^https?:\/\//, '')}</small>
-                    </a>
+                    <div key={key} className="doc-drive">
+                      <a href={link} target="_blank" rel="noreferrer">
+                        <span>{label}</span>
+                        <small>{link.replace(/^https?:\/\//, '')}</small>
+                      </a>
+                      <a className="doc-replace" href={driveDownloadUrl(link)} target="_blank" rel="noreferrer">
+                        Download
+                      </a>
+                    </div>
                   );
                 })}
               </div>

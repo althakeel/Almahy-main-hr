@@ -336,6 +336,15 @@ export async function saveEmployee(
   }
 }
 
+export async function setEmployeeVerified(code: string, verified: boolean, by: string): Promise<void> {
+  await updateDoc(doc(db, 'employees', code), {
+    verified,
+    verifiedAt: verified ? nowISO() : deleteField(),
+    updatedAt: nowISO(),
+    updatedBy: by,
+  });
+}
+
 export async function archiveEmployee(code: string, archived: boolean, by: string, name: string): Promise<void> {
   await updateDoc(doc(db, 'employees', code), { archived, updatedAt: nowISO(), updatedBy: by });
   await writeAudit({

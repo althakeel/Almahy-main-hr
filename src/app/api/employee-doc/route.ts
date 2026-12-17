@@ -19,6 +19,59 @@ function fileType(name: string, type: string): { contentType: string; ext: strin
   return null;
 }
 
+const FILE_PREFIX: Record<string, string> = {
+  passport: 'f_pass',
+  visa: 'f_visa',
+  'emirates-id': 'f_eid',
+  labour: 'f_lab',
+  contract: 'f_con',
+};
+
+async function callerIsHr(req: Request) {
+  const header = req.headers.get('authorization') || '';
+  const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';
+  const auth = await getAdminAuth();
+  if (!auth || !idToken) return null;
+  const caller = await auth.verifyIdToken(idToken);
+  const { getFirestore } = await import('firebase-admin/firestore');
+  const profile = await getFirestore().collection('users').doc(caller.uid).get();
+  const role = String(profile.data()?.role || '');
+  if (role !== 'hr' && role !== 'owner' && !isSuperAdminEmail(caller.email)) return null;
+  return caller;
+}
+
+export async function GET(req: Request) {
+  try {
+    const caller = await callerIsHr(req);
+    if (!caller) return NextResponse.json({ ok: false, error: 'Only HR can load employee documents.' }, { status: 401 });
+    const empCode = new URL(req.url).searchParams.get('empCode')?.trim().replace(/[^\w.-]+/g, '_') || '';
+    const privateKey = (process.env.IMAGEKIT_PRIVATE_KEY || '').trim();
+    if (!empCode || !privateKey) return NextResponse.json({ ok: true, files: {} });
+    const listed = await fetch(
+      `https://api.imagekit.io/v1/files?path=${encodeURIComponent(`/employees/${empCode}`)}&limit=100&sort=DESC_CREATED`,
+      { headers: { Authorization: `Basic ${Buffer.from(`${privateKey}:`).toString('base64')}` } },
+    );
+    const rows = (await listed.json().catch(() => [])) as { name?: string; url?: string; createdAt?: string }[];
+    const files: Record<string, string> = {};
+    if (!Array.isArray(rows)) return NextResponse.json({ ok: true, files });
+    const sorted = [...rows].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    for (const row of sorted) {
+      const name = (row.name || '').toLowerCase();
+      const url = row.url || '';
+      if (!url.startsWith('https://')) continue;
+      const prefix = Object.keys(FILE_PREFIX).find((key) => name.startsWith(key));
+      if (!prefix || files[FILE_PREFIX[prefix]]) continue;
+      files[FILE_PREFIX[prefix]] = url;
+    }
+    return NextResponse.json({ ok: true, files });
+  } catch (e) {
+    return NextResponse.json(
+      { ok: false, error: e instanceof Error ? e.message : 'Could not load documents' },
+      { status: 500 },
+    );
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const header = req.headers.get('authorization') || '';
