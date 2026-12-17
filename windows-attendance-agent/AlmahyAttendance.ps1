@@ -390,15 +390,13 @@ function Read-Config {
     } else {
       Write-DefaultConfig $ConfigPath
     }
-    Write-Log 'Created config.json — set staff email/password'
-    # Only show UI when IT is setting up (not employee silent mode yet)
+    Write-Log 'No personal config — ask for a desk download'
     [Windows.Forms.MessageBox]::Show(
-      "Created config.json — IT: enter staff email & password, then restart.",
+      "This copy is not set up for anyone.`n`nOn the staff desk, choose Download my laptop app. That file already has this person's email and password.",
       'Almahy Attendance',
       'OK',
       'Information'
     ) | Out-Null
-    Start-Process notepad.exe $ConfigPath
     exit 1
   }
   $cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
@@ -409,7 +407,7 @@ function Read-Config {
   $hasSession = Test-Path $TokenPath
   $placeholderPass = (-not $cfg.password -or $cfg.password -eq 'set-on-first-run-or-here' -or $cfg.password -eq 'CHANGE_ME' -or $cfg.password -eq 'their-desk-password')
   if (-not $hasSetup -and -not $hasSession -and (-not $cfg.email -or $placeholderPass)) {
-    throw 'Set email and password in config.json'
+    throw "This copy is not set up for anyone. On the staff desk, choose Download my laptop app. That file already has this person's email and password."
   }
   if (-not $cfg.projectId) { $cfg | Add-Member projectId 'almahy-hr-systems' -Force }
   if (-not $cfg.PSObject.Properties['mode']) { $cfg | Add-Member mode 'employee' -Force }

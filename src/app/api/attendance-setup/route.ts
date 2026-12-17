@@ -100,6 +100,19 @@ export async function POST(req: Request) {
       }
     }
     let password = '';
+    const authForPassword = await getAdminAuth();
+    if (authForPassword) {
+      const { getFirestore } = await import('firebase-admin/firestore');
+      const emps = await getFirestore().collection('employees').get();
+      for (const row of emps.docs) {
+        const data = row.data();
+        const blob = `${data.mail_c || ''} ${data.mail_p || ''}`.toLowerCase();
+        if (!blob.includes(email)) continue;
+        const known = String(data.deskPassword || '').trim();
+        if (known.length >= 6) password = known;
+        break;
+      }
+    }
     const saved = await setEmployeePassword(email, NEW_STAFF_PASSWORD, staffName || undefined, {
       onlyIfMissing: true,
     });
