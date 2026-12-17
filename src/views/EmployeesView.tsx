@@ -30,6 +30,17 @@ function docKind(url: string): 'pdf' | 'image' | 'link' {
   return 'link';
 }
 
+/** Show the page itself, without the browser's dark PDF toolbar and side panel. */
+function previewSrc(url: string, kind: 'pdf' | 'image' | 'link'): string {
+  const drive = url.match(/drive\.google\.com\/file\/d\/([^/?#]+)/);
+  if (drive) return `https://drive.google.com/file/d/${drive[1]}/preview`;
+  if (kind === 'pdf' || docKind(url) === 'pdf') {
+    const base = url.split('#')[0];
+    return `${base}#toolbar=0&navpanes=0&view=FitH`;
+  }
+  return url;
+}
+
 function classifyDocFile(file: File): { contentType: string; kind: 'pdf' | 'image' } | null {
   const name = file.name.toLowerCase();
   if (file.type === 'application/pdf' || name.endsWith('.pdf')) return { contentType: 'application/pdf', kind: 'pdf' };
@@ -85,17 +96,22 @@ function DocFileCard({
         <div className="doc-card-title">{title}</div>
         {kind === 'pdf' && <span className="doc-chip pdf">PDF</span>}
         {kind === 'image' && <span className="doc-chip png">Image</span>}
-        {kind === 'link' && <span className="doc-chip">Link</span>}
+        {kind === 'link' && <span className="doc-chip">Sheet</span>}
       </div>
       {kind === 'image' ? (
         <button type="button" className="doc-thumb-btn" onClick={onPreview}>
           <img src={url} alt="" />
         </button>
-      ) : kind ? (
+      ) : kind === 'pdf' ? (
         <button type="button" className="doc-file" onClick={onPreview}>
-          <span className={`doc-file-mark ${kind}`}>{kind === 'pdf' ? 'PDF' : 'URL'}</span>
-          <span>{kind === 'pdf' ? 'Preview this PDF' : 'Preview this link'}</span>
+          <span className="doc-file-mark pdf">PDF</span>
+          <span>Preview this PDF</span>
         </button>
+      ) : kind === 'link' ? (
+        <a className="doc-file doc-sheet-link" href={url} target="_blank" rel="noreferrer">
+          <span className="doc-file-mark">LINK</span>
+          <span className="doc-sheet-url">{url}</span>
+        </a>
       ) : (
         <button
           type="button"
@@ -138,7 +154,7 @@ function DocFileCard({
             {copied ? 'Copied' : 'Copy link'}
           </button>
         )}
-        {ready && !url.startsWith('blob:') && (
+        {ready && !url.startsWith('blob:') && kind !== 'link' && (
           <a
             className="doc-replace"
             href={url.includes('ik.imagekit.io') ? `${url}${url.includes('?') ? '&' : '?'}ik-attachment=true` : url}
@@ -147,6 +163,11 @@ function DocFileCard({
             rel="noreferrer"
           >
             Download
+          </a>
+        )}
+        {ready && kind === 'link' && (
+          <a className="doc-replace" href={url} target="_blank" rel="noreferrer">
+            Open
           </a>
         )}
         {onRemove && (
@@ -475,8 +496,8 @@ export function EmployeesView({
           {preview.kind === 'image' || docKind(preview.url) === 'image' ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img className="doc-preview-img" src={preview.url} alt="" />
-          ) : preview.kind === 'pdf' || docKind(preview.url) === 'pdf' ? (
-            <iframe className="doc-preview-frame" title={preview.title} src={preview.url} />
+          ) : preview.kind === 'pdf' || docKind(preview.url) === 'pdf' || /drive\.google\.com\/file\//.test(preview.url) ? (
+            <iframe className="doc-preview-frame" title={preview.title} src={previewSrc(preview.url, preview.kind)} />
           ) : (
             <p className="doc-preview-note">
               This link is not a PDF or PNG stored here. Use Open to view it, or upload a PDF or PNG to preview it on this form.
