@@ -279,6 +279,29 @@ function firestoreWriteError(err: unknown): Error {
   return err instanceof Error ? err : new Error(msg);
 }
 
+const EMPLOYEE_FILE_KEYS = ['f_pass', 'f_visa', 'f_eid', 'f_lab', 'f_con', 'l_pass', 'l_visa', 'l_eid', 'l_lab', 'l_con'] as const;
+
+/** Keep an uploaded document on the employee even if the form is not saved yet. */
+export async function saveEmployeeFileUrl(
+  code: string,
+  key: string,
+  url: string,
+  by: string,
+): Promise<void> {
+  const ref = doc(db, 'employees', code);
+  const now = nowISO();
+  if ((EMPLOYEE_FILE_KEYS as readonly string[]).includes(key)) {
+    await updateDoc(ref, { [key]: url, updatedAt: now, updatedBy: by });
+    return;
+  }
+  const snap = await getDoc(ref);
+  const docs = Array.isArray(snap.data()?.docs) ? [...(snap.data()?.docs as { id?: string; url?: string }[])] : [];
+  const at = docs.findIndex((row) => row.id === key);
+  if (at < 0) return;
+  docs[at] = { ...docs[at], url };
+  await updateDoc(ref, { docs, updatedAt: now, updatedBy: by });
+}
+
 export async function saveEmployee(
   emp: Employee,
   by: string,

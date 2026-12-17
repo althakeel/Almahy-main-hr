@@ -51,6 +51,10 @@ function classifyDocFile(file: File): { contentType: string; kind: 'pdf' | 'imag
   return null;
 }
 
+function isSheetLink(url: string): boolean {
+  return /drive\.google\.com|docs\.google\.com/i.test(url);
+}
+
 function pdfThumb(url: string): string | null {
   if (!url.includes('ik.imagekit.io') || !url.toLowerCase().includes('.pdf')) return null;
   return `${url.split('?')[0].split('#')[0]}/ik-thumbnail.jpg`;
@@ -197,7 +201,7 @@ function DocFileCard({
   );
 }
 import { statusColor, visaStatus } from '../lib/visa';
-import { archiveEmployee, deleteEmployee, saveEmployee } from '../lib/firestore';
+import { archiveEmployee, deleteEmployee, saveEmployee, saveEmployeeFileUrl } from '../lib/firestore';
 import { employeesToCsv, downloadText } from '../lib/csv';
 import { yearBalance } from '../lib/leave';
 import { todayISO } from '../lib/dates';
@@ -358,7 +362,12 @@ export function EmployeesView({
       });
       URL.revokeObjectURL(blobUrl);
       setDirty(true);
-      setToast({ message: 'Uploaded. Save the employee to keep this file.', kind: 'ok' });
+      try {
+        await saveEmployeeFileUrl(code, busyKey, data.url, user.uid);
+        setToast({ message: 'Uploaded and saved on this employee.', kind: 'ok' });
+      } catch {
+        setToast({ message: 'Uploaded. Save the employee to keep this file.', kind: 'ok' });
+      }
     } catch (e) {
       setToast({ message: e instanceof Error ? e.message : 'Could not upload the document', kind: 'error' });
     } finally {
@@ -1196,32 +1205,61 @@ export function EmployeesView({
             <div className="doc-board">
               {(
                 [
-                  ['l_pass', 'Passport'],
-                  ['l_visa', 'Visa'],
-                  ['l_eid', 'Emirates ID'],
-                  ['l_lab', 'Labour'],
-                  ['l_con', 'Contract'],
+                  ['f_pass', 'l_pass', 'Passport'],
+                  ['f_visa', 'l_visa', 'Visa'],
+                  ['f_eid', 'l_eid', 'Emirates ID'],
+                  ['f_lab', 'l_lab', 'Labour'],
+                  ['f_con', 'l_con', 'Contract'],
                 ] as const
-              ).map(([k, label]) => (
-                <DocFileCard
-                  key={k}
-                  title={label}
-                  url={localDocs[k]?.url || (editing[k] as string) || ''}
-                  kindHint={localDocs[k]?.kind}
-                  busy={docBusy === k}
-                  onPreview={() => {
-                    const shown = localDocs[k]?.url || (typeof editing[k] === 'string' ? editing[k] : '');
-                    if (!shown) return;
-                    setPreview({ title: label, url: shown, kind: localDocs[k]?.kind || docKind(shown) });
-                  }}
-                  onFile={(file) =>
-                    void uploadEmployeeFile(file, k, label, (url) =>
-                      setEditing((current) => (current ? { ...current, [k]: url } : current)),
-                    )
-                  }
-                />
-              ))}
+              ).map(([fileKey, linkKey, label]) => {
+                const storedLink = (editing[linkKey] as string) || '';
+                const storedFile =
+                  (editing[fileKey] as string) ||
+                  (storedLink.startsWith('http') && !isSheetLink(storedLink) ? storedLink : '');
+                const shown = localDocs[fileKey]?.url || storedFile;
+                return (
+                  <DocFileCard
+                    key={fileKey}
+                    title={label}
+                    url={shown}
+                    kindHint={localDocs[fileKey]?.kind}
+                    busy={docBusy === fileKey}
+                    onPreview={() => {
+                      if (!shown) return;
+                      setPreview({ title: label, url: shown, kind: localDocs[fileKey]?.kind || docKind(shown) });
+                    }}
+                    onFile={(file) =>
+                      void uploadEmployeeFile(file, fileKey, label, (url) =>
+                        setEditing((current) => (current ? { ...current, [fileKey]: url } : current)),
+                      )
+                    }
+                  />
+                );
+              })}
             </div>
+            {(['l_pass', 'l_visa', 'l_eid', 'l_lab', 'l_con'] as const).some((key) => isSheetLink((editing[key] as string) || '')) && (
+              <div className="doc-drive-list">
+                <h3>Google Drive</h3>
+                {(
+                  [
+                    ['l_pass', 'Passport'],
+                    ['l_visa', 'Visa'],
+                    ['l_eid', 'Emirates ID'],
+                    ['l_lab', 'Labour'],
+                    ['l_con', 'Contract'],
+                  ] as const
+                ).map(([key, label]) => {
+                  const link = (editing[key] as string) || '';
+                  if (!isSheetLink(link)) return null;
+                  return (
+                    <a key={key} className="doc-drive" href={link} target="_blank" rel="noreferrer">
+                      <span>{label}</span>
+                      <small>{link.replace(/^https?:\/\//, '')}</small>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
             <h3>More documents</h3>
             <div className="doc-add-row">
               {EXTRA_DOC_PRESETS.map((preset) => (

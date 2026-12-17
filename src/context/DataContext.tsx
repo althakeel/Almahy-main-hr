@@ -118,6 +118,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [sheetSyncNote, setSheetSyncNote] = useState<string | null>(null);
   const employeesRef = useRef(employees);
   employeesRef.current = employees;
+  const firestoreStaff = useRef(false);
 
   useEffect(() => {
     // Instant UI from last Google Sheet import in this browser
@@ -135,6 +136,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         if (!hadLocal) setSheetSyncNote('Google Sheet snapshot missing — click Import or run npm run sync:sheet');
         return;
       }
+      if (firestoreStaff.current) return;
       applyLocalCache(setEmployees, setFamily, setQuotas, setDataSource);
       setSheetSyncNote(`Connected Google Sheet · ${data.employees.length} staff loaded`);
     });
@@ -154,6 +156,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const unsubs = [
       listenEmployees((rows) => {
         if (rows.length) {
+          firestoreStaff.current = true;
           setEmployees(rows);
           setDataSource((prev) => (prev === 'google-sheet-cache' ? 'mixed' : 'firestore'));
         } else {

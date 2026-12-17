@@ -4271,6 +4271,39 @@ button.doc-drop {
   word-break: break-all;
 }
 
+.doc-drive-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.85rem 0 0.35rem;
+}
+
+.doc-drive {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  text-decoration: none;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.doc-drive span {
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.doc-drive small {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--accent-deep);
+  word-break: break-all;
+}
+
 .doc-file-mark {
   width: 2.6rem;
   height: 2.6rem;

@@ -117,6 +117,12 @@ export interface Employee {
   l_eid?: string;
   l_lab?: string;
   l_con?: string;
+  /** Uploaded PDF or photo. The l_* fields stay as the original Google Drive links. */
+  f_pass?: string;
+  f_visa?: string;
+  f_eid?: string;
+  f_lab?: string;
+  f_con?: string;
   /** Extra documents beyond the fixed passport/visa/EID/labour/contract links */
   docs?: EmployeeDoc[];
   leaveEnt?: number;
