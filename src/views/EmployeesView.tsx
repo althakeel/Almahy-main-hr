@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { SideSheet } from '../components/SideSheet';
@@ -21,6 +21,143 @@ const EXTRA_DOC_PRESETS = [
 
 function newDocId(): string {
   return `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function docKind(url: string): 'pdf' | 'image' | 'link' {
+  const path = decodeURIComponent((url.split('?')[0] || '').toLowerCase());
+  if (path.endsWith('.pdf')) return 'pdf';
+  if (/\.(png|jpe?g|webp|gif)$/.test(path)) return 'image';
+  return 'link';
+}
+
+function classifyDocFile(file: File): { contentType: string; kind: 'pdf' | 'image' } | null {
+  const name = file.name.toLowerCase();
+  if (file.type === 'application/pdf' || name.endsWith('.pdf')) return { contentType: 'application/pdf', kind: 'pdf' };
+  if (file.type === 'image/png' || name.endsWith('.png')) return { contentType: 'image/png', kind: 'image' };
+  if (file.type === 'image/jpeg' || name.endsWith('.jpg') || name.endsWith('.jpeg')) return { contentType: 'image/jpeg', kind: 'image' };
+  if (file.type === 'image/webp' || name.endsWith('.webp')) return { contentType: 'image/webp', kind: 'image' };
+  if (file.type.startsWith('image/')) return { contentType: file.type, kind: 'image' };
+  return null;
+}
+
+function DocFileCard({
+  title,
+  url,
+  kindHint,
+  busy,
+  onFile,
+  onPreview,
+  onRemove,
+  children,
+}: {
+  title: ReactNode;
+  url: string;
+  kindHint?: 'pdf' | 'image' | 'link';
+  busy: boolean;
+  onFile: (file: File) => void;
+  onPreview: () => void;
+  onRemove?: () => void;
+  children?: ReactNode;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState(false);
+  const ready = url.startsWith('https://') || url.startsWith('http://') || url.startsWith('blob:');
+  const kind = kindHint || (ready ? docKind(url) : null);
+  const pick = (file: File | undefined) => {
+    if (file) onFile(file);
+  };
+  const fileInput = (
+    <input
+      ref={inputRef}
+      className="doc-file-input"
+      type="file"
+      accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf"
+      disabled={busy}
+      onChange={(e) => {
+        pick(e.target.files?.[0]);
+        e.target.value = '';
+      }}
+    />
+  );
+  return (
+    <div className="doc-card">
+      <div className="doc-card-head">
+        <div className="doc-card-title">{title}</div>
+        {kind === 'pdf' && <span className="doc-chip pdf">PDF</span>}
+        {kind === 'image' && <span className="doc-chip png">Image</span>}
+        {kind === 'link' && <span className="doc-chip">Link</span>}
+      </div>
+      {kind === 'image' ? (
+        <button type="button" className="doc-thumb-btn" onClick={onPreview}>
+          <img src={url} alt="" />
+        </button>
+      ) : kind ? (
+        <button type="button" className="doc-file" onClick={onPreview}>
+          <span className={`doc-file-mark ${kind}`}>{kind === 'pdf' ? 'PDF' : 'URL'}</span>
+          <span>{kind === 'pdf' ? 'Preview this PDF' : 'Preview this link'}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={`doc-drop ${busy ? 'is-busy' : ''}`}
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            pick(e.dataTransfer.files?.[0]);
+          }}
+        >
+          <span>{busy ? 'Uploading…' : 'Choose a photo or PDF'}</span>
+          <small>PNG, JPG, or PDF</small>
+        </button>
+      )}
+      {fileInput}
+      <div className="doc-card-actions">
+        {kind && (
+          <button type="button" className="doc-replace" disabled={busy} onClick={() => inputRef.current?.click()}>
+            {busy ? 'Uploading…' : 'Replace'}
+          </button>
+        )}
+        {ready && !url.startsWith('blob:') && (
+          <button type="button" className="doc-replace" onClick={onPreview}>
+            Preview
+          </button>
+        )}
+        {ready && !url.startsWith('blob:') && (
+          <button
+            type="button"
+            className="doc-replace"
+            onClick={() => {
+              void navigator.clipboard.writeText(url).then(() => {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1600);
+              });
+            }}
+          >
+            {copied ? 'Copied' : 'Copy link'}
+          </button>
+        )}
+        {ready && !url.startsWith('blob:') && (
+          <a
+            className="doc-replace"
+            href={url.includes('ik.imagekit.io') ? `${url}${url.includes('?') ? '&' : '?'}ik-attachment=true` : url}
+            download
+            target="_blank"
+            rel="noreferrer"
+          >
+            Download
+          </a>
+        )}
+        {onRemove && (
+          <button type="button" className="doc-replace danger" onClick={onRemove}>
+            Remove
+          </button>
+        )}
+      </div>
+      {children}
+    </div>
+  );
 }
 import { statusColor, visaStatus } from '../lib/visa';
 import { archiveEmployee, deleteEmployee, saveEmployee } from '../lib/firestore';
@@ -135,7 +272,64 @@ export function EmployeesView({
   const [dirty, setDirty] = useState(false);
   const [baseline, setBaseline] = useState<string>('');
   const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
+  const [docBusy, setDocBusy] = useState<string | null>(null);
+  const [localDocs, setLocalDocs] = useState<Record<string, { url: string; kind: 'pdf' | 'image' }>>({});
+  const [preview, setPreview] = useState<{ title: string; url: string; kind: 'pdf' | 'image' | 'link' } | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
+
+  const uploadEmployeeFile = async (file: File, busyKey: string, label: string, apply: (url: string) => void) => {
+    if (!user || !editing) return;
+    const code = editing.code.trim();
+    if (!code) {
+      setToast({ message: 'Enter the employee code before uploading a document.', kind: 'error' });
+      return;
+    }
+    const info = classifyDocFile(file);
+    if (!info) {
+      setToast({ message: 'Choose a photo (PNG or JPG) or a PDF.', kind: 'error' });
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setToast({ message: 'The file must be under 8 MB.', kind: 'error' });
+      return;
+    }
+    const blobUrl = URL.createObjectURL(file);
+    setLocalDocs((current) => {
+      const previous = current[busyKey]?.url;
+      if (previous?.startsWith('blob:')) URL.revokeObjectURL(previous);
+      return { ...current, [busyKey]: { url: blobUrl, kind: info.kind } };
+    });
+    setPreview({ title: label, url: blobUrl, kind: info.kind });
+    setDocBusy(busyKey);
+    try {
+      const token = await user.getIdToken();
+      const form = new FormData();
+      form.append('file', file);
+      form.append('empCode', code);
+      form.append('label', label);
+      const res = await fetch('/api/employee-doc', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not upload the document');
+      apply(data.url);
+      setLocalDocs((current) => {
+        const next = { ...current };
+        delete next[busyKey];
+        return next;
+      });
+      URL.revokeObjectURL(blobUrl);
+      setDirty(true);
+      setPreview({ title: label, url: data.url, kind: info.kind });
+      setToast({ message: 'Uploaded. Save the employee to keep this file.', kind: 'ok' });
+    } catch (e) {
+      setToast({ message: e instanceof Error ? e.message : 'Could not upload the document', kind: 'error' });
+    } finally {
+      setDocBusy(null);
+    }
+  };
 
   const openEmployee = useCallback((e: Employee, asNew = false) => {
     const copy = { ...e };
@@ -265,6 +459,31 @@ export function EmployeesView({
   return (
     <div className="stack">
       <Toast message={toast?.message || null} kind={toast?.kind || 'ok'} onDone={clearToast} />
+      {preview && (
+        <div className="doc-preview" role="dialog" aria-modal="true" aria-label={preview.title}>
+          <div className="doc-preview-bar">
+            <strong>{preview.title}</strong>
+            <span className="row">
+              <a className="btn" href={preview.url} target="_blank" rel="noreferrer">
+                Open
+              </a>
+              <button type="button" className="btn" onClick={() => setPreview(null)}>
+                Close
+              </button>
+            </span>
+          </div>
+          {preview.kind === 'image' || docKind(preview.url) === 'image' ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="doc-preview-img" src={preview.url} alt="" />
+          ) : preview.kind === 'pdf' || docKind(preview.url) === 'pdf' ? (
+            <iframe className="doc-preview-frame" title={preview.title} src={preview.url} />
+          ) : (
+            <p className="doc-preview-note">
+              This link is not a PDF or PNG stored here. Use Open to view it, or upload a PDF or PNG to preview it on this form.
+            </p>
+          )}
+        </div>
+      )}
       <div className="toolbar">
         <input
           style={{ maxWidth: 280 }}
@@ -938,8 +1157,8 @@ export function EmployeesView({
                 </label>
               ))}
             </div>
-            <h3>Document links</h3>
-            <div className="form-grid">
+            <h3>Documents</h3>
+            <div className="doc-board">
               {(
                 [
                   ['l_pass', 'Passport'],
@@ -949,91 +1168,89 @@ export function EmployeesView({
                   ['l_con', 'Contract'],
                 ] as const
               ).map(([k, label]) => (
-                <label key={k}>
-                  {label} URL
-                  <input value={(editing[k] as string) || ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
-                  {typeof editing[k] === 'string' && editing[k].startsWith('https://') && (
-                    <a href={editing[k]} target="_blank" rel="noreferrer">
-                      Open
-                    </a>
-                  )}
-                </label>
+                <DocFileCard
+                  key={k}
+                  title={label}
+                  url={localDocs[k]?.url || (editing[k] as string) || ''}
+                  kindHint={localDocs[k]?.kind}
+                  busy={docBusy === k}
+                  onPreview={() => {
+                    const shown = localDocs[k]?.url || (typeof editing[k] === 'string' ? editing[k] : '');
+                    if (!shown) return;
+                    setPreview({ title: label, url: shown, kind: localDocs[k]?.kind || docKind(shown) });
+                  }}
+                  onFile={(file) =>
+                    void uploadEmployeeFile(file, k, label, (url) =>
+                      setEditing((current) => (current ? { ...current, [k]: url } : current)),
+                    )
+                  }
+                />
               ))}
             </div>
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem' }}>
-              <h3 style={{ margin: 0 }}>More documents</h3>
-              <div className="row">
-                <select
-                  id="extra-doc-preset"
-                  defaultValue=""
-                  aria-label="Document type to add"
-                  onChange={(e) => {
-                    const label = e.target.value;
-                    if (!label) return;
+            <h3>More documents</h3>
+            <div className="doc-add-row">
+              {EXTRA_DOC_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="doc-add"
+                  onClick={() => {
                     const doc: EmployeeDoc = {
                       id: newDocId(),
-                      label: label === 'Other' ? 'Document' : label,
+                      label: preset === 'Other' ? 'Document' : preset,
                       url: '',
                     };
                     setEditing({ ...editing, docs: [...(editing.docs || []), doc] });
-                    e.target.value = '';
                   }}
                 >
-                  <option value="">Add document…</option>
-                  {EXTRA_DOC_PRESETS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    const doc: EmployeeDoc = { id: newDocId(), label: 'Document', url: '' };
-                    setEditing({ ...editing, docs: [...(editing.docs || []), doc] });
-                  }}
-                >
-                  + Add
+                  + {preset}
                 </button>
-              </div>
+              ))}
             </div>
-            {(editing.docs || []).length === 0 ? (
-              <p className="muted">No extra documents yet. Use Add document to attach more links.</p>
-            ) : (
-              <div className="stack" style={{ gap: '0.65rem' }}>
+            {(editing.docs || []).length > 0 && (
+              <div className="doc-board">
                 {(editing.docs || []).map((doc, i) => (
-                  <div key={doc.id} className="form-grid" style={{ alignItems: 'end' }}>
-                    <label>
-                      Label
+                  <DocFileCard
+                    key={doc.id}
+                    title={
                       <input
+                        className="doc-name"
                         value={doc.label}
+                        aria-label="Document name"
                         onChange={(e) => {
                           const docs = [...(editing.docs || [])];
                           docs[i] = { ...docs[i], label: e.target.value };
                           setEditing({ ...editing, docs });
                         }}
                       />
-                    </label>
-                    <label>
-                      URL
-                      <input
-                        value={doc.url || ''}
-                        placeholder="https://…"
-                        onChange={(e) => {
-                          const docs = [...(editing.docs || [])];
-                          docs[i] = { ...docs[i], url: e.target.value };
-                          setEditing({ ...editing, docs });
-                        }}
-                      />
-                      {doc.url?.startsWith('https://') && (
-                        <a href={doc.url} target="_blank" rel="noreferrer">
-                          Open
-                        </a>
-                      )}
-                    </label>
-                    <label>
-                      Expiry (optional)
+                    }
+                    url={localDocs[doc.id]?.url || doc.url || ''}
+                    kindHint={localDocs[doc.id]?.kind}
+                    busy={docBusy === doc.id}
+                    onPreview={() => {
+                      const shown = localDocs[doc.id]?.url || doc.url || '';
+                      if (!shown) return;
+                      setPreview({ title: doc.label || 'Document', url: shown, kind: localDocs[doc.id]?.kind || docKind(shown) });
+                    }}
+                    onFile={(file) =>
+                      void uploadEmployeeFile(file, doc.id, doc.label || 'Document', (url) => {
+                        setEditing((current) => {
+                          if (!current) return current;
+                          const docs = [...(current.docs || [])];
+                          const at = docs.findIndex((row) => row.id === doc.id);
+                          if (at < 0) return current;
+                          docs[at] = { ...docs[at], url };
+                          return { ...current, docs };
+                        });
+                      })
+                    }
+                    onRemove={() => {
+                      const docs = (editing.docs || []).filter((d) => d.id !== doc.id);
+                      setEditing({ ...editing, docs: docs.length ? docs : undefined });
+                    }}
+                  >
+                    <label className="doc-expiry">
+                      Expiry
                       <input
                         type="date"
                         value={dateInputValue(doc.expiry)}
@@ -1044,17 +1261,7 @@ export function EmployeesView({
                         }}
                       />
                     </label>
-                    <button
-                      type="button"
-                      className="btn danger"
-                      onClick={() => {
-                        const docs = (editing.docs || []).filter((d) => d.id !== doc.id);
-                        setEditing({ ...editing, docs: docs.length ? docs : undefined });
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </div>
+                  </DocFileCard>
                 ))}
               </div>
             )}
