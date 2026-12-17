@@ -103,17 +103,21 @@ export async function ensureUserSkeleton(
     } as UserProfile;
   }
 
-  let invitedRole: Role | null = asOwner ? null : await raceMs(peekPendingInviteRole(email), 4000);
-  if (!asOwner && !invitedRole) {
+  const peekedRole = asOwner ? null : await raceMs(peekPendingInviteRole(email), 4000);
+  let roleForNewUser: Role = asOwner ? 'owner' : peekedRole || 'none';
+  if (!asOwner && roleForNewUser === 'none') {
     const granted = await claimDeskOnServer();
-    if (granted?.role && granted.role !== 'none') invitedRole = granted.role;
+    const grantedRole = granted?.role;
+    if (grantedRole === 'owner' || grantedRole === 'hr' || grantedRole === 'employee') {
+      roleForNewUser = grantedRole;
+    }
   }
   const profile: UserProfile = {
     uid,
     email,
     displayName,
     photoURL,
-    role: asOwner ? 'owner' : invitedRole || 'none',
+    role: roleForNewUser,
     createdAt: nowISO(),
     updatedAt: nowISO(),
   };
@@ -123,7 +127,7 @@ export async function ensureUserSkeleton(
     { joinedAt: nowISO(), seenAt: nowISO() } satisfies PortalDoc,
     { merge: true },
   ).catch(() => undefined);
-  if (invitedRole) {
+  if (roleForNewUser !== 'none') {
     void linkInviteEmployee(email, uid).then(() => markInviteAccepted(email, uid)).catch(() => undefined);
   }
   return profile;
