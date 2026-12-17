@@ -51,6 +51,11 @@ function classifyDocFile(file: File): { contentType: string; kind: 'pdf' | 'imag
   return null;
 }
 
+function pdfThumb(url: string): string | null {
+  if (!url.includes('ik.imagekit.io') || !url.toLowerCase().includes('.pdf')) return null;
+  return `${url.split('?')[0].split('#')[0]}/ik-thumbnail.jpg`;
+}
+
 function DocFileCard({
   title,
   url,
@@ -72,8 +77,11 @@ function DocFileCard({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
+  const [thumbBroken, setThumbBroken] = useState(false);
+  useEffect(() => setThumbBroken(false), [url]);
   const ready = url.startsWith('https://') || url.startsWith('http://') || url.startsWith('blob:');
   const kind = kindHint || (ready ? docKind(url) : null);
+  const thumb = kind === 'pdf' ? pdfThumb(url) : null;
   const pick = (file: File | undefined) => {
     if (file) onFile(file);
   };
@@ -101,6 +109,14 @@ function DocFileCard({
       {kind === 'image' ? (
         <button type="button" className="doc-thumb-btn" onClick={onPreview}>
           <img src={url} alt="" />
+        </button>
+      ) : kind === 'pdf' && url.startsWith('blob:') ? (
+        <button type="button" className="doc-thumb-btn" onClick={onPreview}>
+          <iframe className="doc-pdf-frame" title="PDF preview" src={`${url}#toolbar=0&navpanes=0&view=FitH`} />
+        </button>
+      ) : kind === 'pdf' && thumb && !thumbBroken ? (
+        <button type="button" className="doc-thumb-btn" onClick={onPreview}>
+          <img src={thumb} alt="" onError={() => setThumbBroken(true)} />
         </button>
       ) : kind === 'pdf' ? (
         <button type="button" className="doc-file" onClick={onPreview}>
@@ -320,7 +336,6 @@ export function EmployeesView({
       if (previous?.startsWith('blob:')) URL.revokeObjectURL(previous);
       return { ...current, [busyKey]: { url: blobUrl, kind: info.kind } };
     });
-    setPreview({ title: label, url: blobUrl, kind: info.kind });
     setDocBusy(busyKey);
     try {
       const token = await user.getIdToken();
@@ -343,7 +358,6 @@ export function EmployeesView({
       });
       URL.revokeObjectURL(blobUrl);
       setDirty(true);
-      setPreview({ title: label, url: data.url, kind: info.kind });
       setToast({ message: 'Uploaded. Save the employee to keep this file.', kind: 'ok' });
     } catch (e) {
       setToast({ message: e instanceof Error ? e.message : 'Could not upload the document', kind: 'error' });
