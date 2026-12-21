@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { EmployeePicker } from '../components/EmployeePicker';
+import { EmployeeMultiPicker } from '../components/EmployeeMultiPicker';
 import {
   listenAttMonth,
   listenPortal,
@@ -31,6 +32,7 @@ import { makeSeparationRef } from '../lib/separation';
 import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO, dubaiDate, formatDMY, formatLeaveDate, workingWeekMode } from '../lib/dates';
 import { DateInput } from '../components/DateInput';
+import { coverCodesOf, coverNamesOf, withCoverCodes } from '../lib/cover';
 import { downloadLeavePdf } from '../lib/pdfLeave';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { uploadStaffPhoto } from '../lib/photoUpload';
@@ -71,8 +73,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
   const [type, setType] = useState<LeaveType>('Annual Leave');
   const [start, setStart] = useState(todayISO());
   const [end, setEnd] = useState(todayISO());
-  const [cover, setCover] = useState('');
-  const [coverCode, setCoverCode] = useState('');
+  const [coverCodes, setCoverCodes] = useState<string[]>([]);
   const [dest, setDest] = useState('');
   const [contact, setContact] = useState('');
   const [reason, setReason] = useState('');
@@ -250,24 +251,27 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
     cat: 'Active',
   });
 
-  const asLeave = (): Leave => ({
-    ref: pdfRef,
-    emp: sum?.code || sum?.emp || '',
-    empName: sum?.name || '',
-    type,
-    status: 'Requested',
-    start,
-    end,
-    days: daysInfo.days,
-    countMode: mode,
-    cover: coverCode || undefined,
-    coverName: cover || undefined,
-    reason,
-    dest,
-    contact,
-    handover,
-    createdAt: nowISO(),
-  });
+  const asLeave = (): Leave =>
+    withCoverCodes<Leave>(
+      {
+        ref: pdfRef,
+        emp: sum?.code || sum?.emp || '',
+        empName: sum?.name || '',
+        type,
+        status: 'Requested',
+        start,
+        end,
+        days: daysInfo.days,
+        countMode: mode,
+        reason,
+        dest,
+        contact,
+        handover,
+        createdAt: nowISO(),
+      },
+      coverCodes,
+      employees,
+    );
 
   const downloadForm = () => {
     setErr(null);
@@ -292,7 +296,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
         thisReq: type === 'Annual Leave' ? daysInfo.days : 0,
         after: after ?? (bal?.left ?? 0) - (type === 'Annual Leave' ? daysInfo.days : 0),
       },
-      cover,
+      coverNamesOf({ coverCodes }, employees),
     );
   };
 
@@ -353,7 +357,8 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
       start,
       end,
       days: daysInfo.days,
-      cover: cover || coverCode,
+      cover: coverNamesOf({ coverCodes }, employees) || undefined,
+      coverCodes: coverCodes.length ? coverCodes : undefined,
       dest,
       contact,
       reason,
@@ -455,8 +460,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
     setType((LEAVE_TYPES.includes(r.type as LeaveType) ? r.type : 'Annual Leave') as LeaveType);
     setStart(from);
     setEnd(from);
-    setCover(r.cover || '');
-    setCoverCode('');
+    setCoverCodes(coverCodesOf(r, employees));
     setDest(r.dest || '');
     setContact(r.contact || contact);
     setReason(`Extension of ${r.leaveRef || r.id || 'existing leave'}`);
@@ -884,15 +888,12 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
             <h3>4. Work handover</h3>
             <div className="form-grid">
               <label>
-                Covering employee
-                <EmployeePicker
+                Covering employees
+                <EmployeeMultiPicker
                   employees={employees}
-                  value={coverCode}
+                  values={coverCodes}
                   excludeCode={sum?.code || sum?.emp}
-                  onChange={(code, name) => {
-                    setCoverCode(code);
-                    setCover(name);
-                  }}
+                  onChange={setCoverCodes}
                 />
               </label>
             </div>
@@ -906,8 +907,8 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
             <h3>5. Employee declaration</h3>
             <p className="leave-decl">
               I request the leave described above and confirm that the information given is correct. I
-              have handed over my duties to the covering employee named above and will resume work on{' '}
-              <strong>{ret}</strong>. Any extension must be approved in writing before the leave ends; I
+              have handed over my duties to the covering employees named above and will resume work on{' '}
+              <strong>{formatDMY(ret)}</strong>. Any extension must be approved in writing before the leave ends; I
               understand that failing to resume work on the return date without approval may be treated as
               unauthorised absence under company policy and the UAE Labour Law.
             </p>
@@ -1177,7 +1178,9 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
                       end: r.end,
                       days: r.days,
                       countMode: mode,
-                      coverName: r.cover,
+                      cover: coverCodesOf(r, employees)[0],
+                      coverCodes: coverCodesOf(r, employees),
+                      coverName: coverNamesOf(r, employees) || r.cover,
                       reason: r.reason,
                       dest: r.dest,
                       contact: r.contact,
@@ -1199,7 +1202,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
                         thisReq: r.type === 'Annual Leave' ? r.days : 0,
                         after: (bal?.left ?? 0) - (r.type === 'Annual Leave' ? r.days : 0),
                       },
-                      r.cover,
+                      coverNamesOf(r, employees) || r.cover,
                     );
                   }}
                 >

@@ -23,7 +23,8 @@ import { deleteLeave, saveLeave, updateStaffRequest } from '../lib/firestore';
 import { todayISO, nowISO, dateInputValue, dubaiDate, formatDMY, formatLeaveDate, workingWeekMode } from '../lib/dates';
 import { DateInput } from '../components/DateInput';
 import { downloadLeavePdf } from '../lib/pdfLeave';
-import { EmployeePicker } from '../components/EmployeePicker';
+import { EmployeeMultiPicker } from '../components/EmployeeMultiPicker';
+import { coverCodesOf, coverNamesOf, withCoverCodes } from '../lib/cover';
 
 function leaveFormStamp(l: Leave): string {
   return [
@@ -155,7 +156,7 @@ export function LeavesView({
       .filter((l) => !year || l.start?.startsWith(year))
       .filter((l) => {
         if (!qq) return true;
-        return [l.empName, l.cover, l.coverName, l.ref].join(' ').toLowerCase().includes(qq);
+        return [l.empName, l.cover, l.coverName, ...(l.coverCodes || []), l.ref].join(' ').toLowerCase().includes(qq);
       })
       .sort((a, b) => (a.start < b.start ? 1 : -1));
   }, [leaves, staffReqs, config.leaveCount, q, status, year]);
@@ -193,7 +194,7 @@ export function LeavesView({
     if (l.end < l.start) return 'Last day must be ≥ first day';
     const c = computeDays(l.start, l.end, (l.countMode as typeof config.leaveCount) || config.leaveCount);
     if (c.error) return c.error;
-    if (l.cover && l.cover === l.emp) return 'Covering employee cannot be the same person';
+    if (coverCodesOf(l, employees).includes(l.emp)) return 'Covering employee cannot be the same person';
     const clash = findOverlap(l.emp, l.start, l.end, leaves, l.ref);
     if (clash) return `Overlaps ${clash.ref} (${clash.start}–${clash.end})`;
     if (l.returned && l.returned < l.start) return 'Actual return date must be ≥ start';
@@ -349,10 +350,11 @@ export function LeavesView({
       }
     }
     setErr(null);
-    const coverOnLeave = l.cover
+    const coverCodes = coverCodesOf(l, employees);
+    const coverOnLeave = coverCodes.length
       ? leaves.find(
           (x) =>
-            x.emp === l.cover &&
+            coverCodes.includes(x.emp) &&
             x.status === 'Approved' &&
             x.start <= l.end &&
             x.end >= l.start &&
@@ -363,10 +365,7 @@ export function LeavesView({
 
     const emp = employees.find((e) => e.code === l.emp);
     if (emp) l.empName = emp.name;
-    if (l.cover) {
-      const c = employees.find((e) => e.code === l.cover);
-      l.coverName = c?.name;
-    }
+    Object.assign(l, withCoverCodes(l, coverCodes, employees));
     if (!l.createdAt) l.createdAt = nowISO();
     if (!l.createdBy) l.createdBy = user.uid;
 
@@ -450,7 +449,8 @@ export function LeavesView({
     if (s.req.dest) l.dest = s.req.dest;
     if (s.req.contact) l.contact = s.req.contact;
     if (s.req.handover) l.handover = s.req.handover;
-    if (s.req.cover) l.coverName = s.req.cover;
+    Object.assign(l, withCoverCodes(l, coverCodesOf(s.req, employees), employees));
+    if (!l.coverCodes?.length && s.req.cover) l.coverName = s.req.cover;
     try {
       await saveLeave(l, user.uid, existing || null);
       await updateStaffRequest(s.uid, s.req.id, {
@@ -513,8 +513,7 @@ export function LeavesView({
   const downloadLeaveForm = (src: Leave) => {
     const emp = employees.find((e) => e.code === src.emp);
     if (!emp) return;
-    const cover = employees.find((e) => e.code === src.cover);
-    const stamped = withApprovers({ ...src, coverName: cover?.name || src.coverName });
+    const stamped = withApprovers({ ...src, ...withCoverCodes(src, coverCodesOf(src, employees), employees) });
     const b = balanceForLeave(emp, stamped, leaves, config.leaveEnt);
     downloadLeavePdf(
       stamped,
@@ -527,7 +526,7 @@ export function LeavesView({
         thisReq: stamped.type === 'Annual Leave' ? stamped.days : 0,
         after: b.after,
       },
-      cover?.name || stamped.coverName,
+      coverNamesOf(stamped, employees),
     );
   };
 
@@ -584,6 +583,7 @@ export function LeavesView({
     l.end = nextStart;
     l.cover = src.cover;
     l.coverName = src.coverName;
+    l.coverCodes = src.coverCodes;
     l.reason = `Extension of ${src.ref}`;
     l.dest = src.dest;
     l.contact = src.contact;
@@ -602,15 +602,14 @@ export function LeavesView({
       return;
     }
     setErr(null);
-    const cover = employees.find((e) => e.code === editing.cover);
+    const stamped = withCoverCodes(editing, coverCodesOf(editing, employees), employees);
     const b =
       bal ||
       balanceForLeave(emp, editing, leaves, config.leaveEnt);
     downloadLeavePdf(
       withApprovers({
-        ...editing,
+        ...stamped,
         days: editing.days || 1,
-        coverName: cover?.name || editing.coverName,
       }),
       emp,
       {
@@ -621,7 +620,7 @@ export function LeavesView({
         thisReq: editing.type === 'Annual Leave' ? editing.days : 0,
         after: b.after,
       },
-      cover?.name || editing.coverName,
+      coverNamesOf(stamped, employees),
     );
   };
 
@@ -649,7 +648,7 @@ export function LeavesView({
                   <td>{l.empName}</td>
                   <td>{l.type}</td>
                   <td>{formatDMY(returnToWorkDate(l.end, (l.countMode as typeof config.leaveCount) || config.leaveCount))}</td>
-                  <td className={!l.cover ? 'warn' : ''}>{l.coverName || l.cover || 'No cover'}</td>
+                  <td className={!coverNamesOf(l, employees) ? 'warn' : ''}>{coverNamesOf(l, employees) || 'No cover'}</td>
                 </tr>
               ))}
             </tbody>
@@ -719,7 +718,8 @@ export function LeavesView({
                       l.dest = s.req.dest;
                       l.contact = s.req.contact;
                       l.handover = s.req.handover;
-                      l.coverName = s.req.cover;
+                      Object.assign(l, withCoverCodes(l, coverCodesOf(s.req, employees), employees));
+                      if (!l.coverCodes?.length && s.req.cover) l.coverName = s.req.cover;
                       l.fromReq = `portal/${s.uid}/req/${s.req.id}`;
                       l.countMode = 'Calendar days';
                       setEditing(recalc(l));
@@ -821,7 +821,7 @@ export function LeavesView({
                 <td>{formatDMY(l.start)}</td>
                 <td>{formatDMY(l.end)}</td>
                 <td>{l.days}</td>
-                <td>{l.coverName || l.cover}</td>
+                <td>{coverNamesOf(l, employees) || l.coverName || l.cover}</td>
                 <td>
                   <span className="pill pill-grey">{l.status === 'Rejected' ? 'Declined' : l.status}</span>
                   {l.returned && <span className="pill pill-green" style={{ marginLeft: 4 }}>Back</span>}
@@ -924,7 +924,6 @@ export function LeavesView({
 
             {(() => {
               const emp = employees.find((e) => e.code === editing.emp);
-              const cover = employees.find((e) => e.code === editing.cover);
               const mode = (editing.countMode as typeof config.leaveCount) || config.leaveCount;
               const workDays = countLeaveDays(editing.start, editing.end, workingWeekMode(config.office?.week));
               const ret = returnToWorkDate(editing.end, mode);
@@ -1175,14 +1174,12 @@ export function LeavesView({
                     <h3>4. Work handover</h3>
                     <div className="form-grid">
                       <label>
-                        Covering employee
-                        <EmployeePicker
+                        Covering employees
+                        <EmployeeMultiPicker
                           employees={employees}
-                          value={editing.cover || ''}
+                          values={coverCodesOf(editing, employees)}
                           excludeCode={editing.emp}
-                          onChange={(code, name) =>
-                            setEditing({ ...editing, cover: code, coverName: name })
-                          }
+                          onChange={(codes) => setEditing(withCoverCodes(editing, codes, employees))}
                         />
                       </label>
                     </div>
@@ -1199,8 +1196,8 @@ export function LeavesView({
                     <h3>5. Employee declaration</h3>
                     <p className="leave-decl">
                       I request the leave described above and confirm that the information given is
-                      correct. I have handed over my duties to the covering employee named above and
-                      will resume work on <strong>{ret}</strong>. Any extension must be approved in
+                      correct. I have handed over my duties to the covering employees named above and
+                      will resume work on <strong>{formatDMY(ret)}</strong>. Any extension must be approved in
                       writing before the leave ends; I understand that failing to resume work on the
                       return date without approval may be treated as unauthorised absence under
                       company policy and the UAE Labour Law.

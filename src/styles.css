@@ -2997,6 +2997,46 @@ code {
   color: #8a3a3a;
 }
 
+.cover-multi {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.cover-multi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.cover-multi-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.cover-multi-remove {
+  border: 0;
+  background: transparent;
+  color: #8f2f26;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.15rem 0.2rem;
+}
+
 .date-picked {
   display: block;
   margin-top: 0.15rem;

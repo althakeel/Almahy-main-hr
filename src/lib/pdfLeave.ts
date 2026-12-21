@@ -283,10 +283,12 @@ export function downloadLeavePdf(
   // 4. Handover
   section('4. Work handover');
   const cover = coverName || leave.coverName || '';
-  fieldPair('Covering employee', cover, 'Code', leave.cover || '');
+  const coverCodes = (leave.coverCodes?.length ? leave.coverCodes : leave.cover ? [leave.cover] : []).join(', ');
+  const coverLabel = coverCodes.includes(',') || cover.includes(',') ? 'Covering employees' : 'Covering employee';
+  fieldPair(coverLabel, cover, 'Code', coverCodes);
   doc.setTextColor(...MUTED);
   doc.setFontSize(7.5);
-  doc.text('Signature of covering employee', left + 1, y);
+  doc.text(coverLabel === 'Covering employees' ? 'Signatures of covering employees' : 'Signature of covering employee', left + 1, y);
   y += 4;
   underline(left + 1, 95, y + 1);
   y += 7;
@@ -297,7 +299,7 @@ export function downloadLeavePdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
   doc.setTextColor(...INK);
-  const decl = `I request the leave described above and confirm that the information given is correct. I have handed over my duties to the covering employee named above and will resume work on ${dmy(
+  const decl = `I request the leave described above and confirm that the information given is correct. I have handed over my duties to the covering employees named above and will resume work on ${dmy(
     ret,
   )}. Any extension must be approved in writing before the leave ends; I understand that failing to resume work on the return date without approval may be treated as unauthorised absence under company policy and the UAE Labour Law.`;
   const declLines = doc.splitTextToSize(decl, width - 3);

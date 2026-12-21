@@ -177,6 +177,8 @@ export interface Leave {
   countMode: CountMode | string;
   cover?: string;
   coverName?: string;
+  /** All covering employees. cover stays the first code for older records. */
+  coverCodes?: string[];
   reason?: string;
   dest?: string;
   contact?: string;
@@ -281,6 +283,7 @@ export interface StaffRequest {
   end: string;
   days: number;
   cover?: string;
+  coverCodes?: string[];
   dest?: string;
   contact?: string;
   reason?: string;
