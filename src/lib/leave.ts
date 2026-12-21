@@ -29,6 +29,33 @@ export function leaveChainFor(emp: Employee | undefined): { needsManager: boolea
   };
 }
 
+export function staffNameForCode(
+  code: string | undefined,
+  employees: Pick<Employee, 'code' | 'name'>[],
+): string {
+  if (!code) return '';
+  return employees.find((e) => e.code === code)?.name || code;
+}
+
+/** Put the assigned manager and HR names on the form before they approve. */
+export function withAssignedApproverNames(
+  leave: Leave,
+  emp: Employee | undefined,
+  employees: Pick<Employee, 'code' | 'name'>[],
+  ownerName = '',
+): Leave {
+  const named = (ap: Leave['mgrApproval'], name: string): Leave['mgrApproval'] => {
+    if (ap?.name || !name) return ap;
+    return { ...ap, name };
+  };
+  return {
+    ...leave,
+    mgrApproval: named(leave.mgrApproval, staffNameForCode(emp?.managerCode, employees)),
+    hrApproval: named(leave.hrApproval, staffNameForCode(emp?.hrCode, employees)),
+    gmApproval: named(leave.gmApproval, ownerName),
+  };
+}
+
 export function leaveApprovalStage(
   leave: Leave,
   opts?: { needsManager?: boolean; needsHr?: boolean },

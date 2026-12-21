@@ -493,11 +493,12 @@ export function LeavesView({
       ap: Leave['mgrApproval'],
       fallback: string,
     ): Leave['mgrApproval'] => {
-      if (ap?.decision === 'Rejected') return ap;
-      if (!approved && ap?.decision !== 'Approved') return ap;
+      const name = personName(ap?.name, undefined) || fallback;
+      if (ap?.decision === 'Rejected') return { ...ap, name: name || ap?.name };
+      if (!approved && ap?.decision !== 'Approved') return name ? { ...ap, name } : ap;
       return {
         decision: 'Approved',
-        name: personName(ap?.name, undefined) || fallback,
+        name,
         at: ap?.at || src.decidedAt || src.updatedAt,
         by: ap?.by || src.decidedBy,
       };
@@ -1293,7 +1294,17 @@ export function LeavesView({
                               </button>
                             </div>
                             <div className="muted">
-                              Name {ap?.name || (canEdit ? '— tap to decide —' : '________')}
+                              Name{' '}
+                              {ap?.name ||
+                                (key === 'mgrApproval'
+                                  ? managerEmp?.name
+                                  : key === 'hrApproval'
+                                    ? hrEmp?.name
+                                    : personName(
+                                        users.find((u) => u.role === 'owner')?.displayName,
+                                        users.find((u) => u.role === 'owner')?.email,
+                                      )) ||
+                                (canEdit ? '— tap to decide —' : '________')}
                             </div>
                             <div className="muted">Date {ap?.at || '____'}</div>
                             {lockedHint && !ap?.decision && (

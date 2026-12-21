@@ -27,7 +27,15 @@ import type {
   StaffRequest,
 } from '../types';
 import { LEAVE_TYPES } from '../types';
-import { computeDays, countLeaveDays, findOverlap, makeLeaveRef, returnToWorkDate } from '../lib/leave';
+import {
+  computeDays,
+  countLeaveDays,
+  findOverlap,
+  makeLeaveRef,
+  returnToWorkDate,
+  staffNameForCode,
+  withAssignedApproverNames,
+} from '../lib/leave';
 import { makeSeparationRef } from '../lib/separation';
 import { effectivePunch, hoursWorked } from '../lib/attendance';
 import { nowHM, nowISO, todayISO, dubaiDate, formatDMY, formatLeaveDate, workingWeekMode } from '../lib/dates';
@@ -107,6 +115,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
   const [deskPassword, setDeskPassword] = useState('');
   const [pinSet, setPinSet] = useState(false);
   const [contactReady, setContactReady] = useState(false);
+  const [staffEmp, setStaffEmp] = useState<Employee | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const saveLoginCode = async () => {
@@ -209,6 +218,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
       .then((snap) => {
         if (cancel) return;
         const row = snap.data() as Employee | undefined;
+        setStaffEmp(row ? { ...row, code } : null);
         setPersonalMobile(row?.mob_p || '');
         setPersonalEmail(row?.mail_p || '');
         setDeskPassword(row?.deskPassword || '');
@@ -238,6 +248,14 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
   const day = att.days[dd];
   const punch = effectivePunch(day);
 
+  const staffCode = (sum?.code || sum?.emp || '').trim();
+  const cachedEmp = employees.find((e) => e.code === staffCode);
+  const leaveEmp: Employee | undefined = staffEmp
+    ? { ...cachedEmp, ...staffEmp, code: staffCode || staffEmp.code }
+    : cachedEmp;
+  const managerName = staffNameForCode(leaveEmp?.managerCode, employees);
+  const hrName = staffNameForCode(leaveEmp?.hrCode, employees);
+
   const asEmployee = (): Employee => ({
     code: sum?.code || sum?.emp || '—',
     name: sum?.name || profile?.displayName || 'Employee',
@@ -248,8 +266,13 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
     hire: sum?.hire,
     mob_p: sum?.mobile,
     mail_c: sum?.email,
+    managerCode: leaveEmp?.managerCode,
+    hrCode: leaveEmp?.hrCode,
     cat: 'Active',
   });
+
+  const leaveForPdf = (leave: Leave): Leave =>
+    withAssignedApproverNames(leave, leaveEmp || asEmployee(), employees);
 
   const asLeave = (): Leave =>
     withCoverCodes<Leave>(
@@ -284,7 +307,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
       return;
     }
     const emp = asEmployee();
-    const leave = asLeave();
+    const leave = leaveForPdf(asLeave());
     downloadLeavePdf(
       leave,
       emp,
@@ -921,14 +944,18 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
           <section className="leave-sec">
             <h3>6. Approvals</h3>
             <div className="leave-approvals">
-              {['Direct manager', 'Human Resources', 'CFO / Owner'].map((role) => (
+              {[
+                { role: 'Direct manager', name: managerName },
+                { role: 'Human Resources', name: hrName },
+                { role: 'CFO / Owner', name: '' },
+              ].map(({ role, name }) => (
                 <div key={role} className="leave-approval-box">
                   <strong>{role}</strong>
                   <div className="leave-approval-checks">
                     <span>☐ Approved</span>
                     <span>☐ Rejected</span>
                   </div>
-                  <div className="muted">Name ________</div>
+                  <div className="muted">Name {name || '________'}</div>
                   <div className="muted">Signature ____ · Date ____</div>
                 </div>
               ))}
@@ -1192,7 +1219,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
                       gmApproval: r.gmApproval || official?.gmApproval,
                     };
                     downloadLeavePdf(
-                      leave,
+                      leaveForPdf(leave),
                       emp,
                       {
                         year: bal?.year || Number(r.start.slice(0, 4)),
