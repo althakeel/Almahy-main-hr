@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { format, parseISO } from 'date-fns';
+import { todayISO } from './dates';
 import type { CountMode, Employee, Leave } from '../types';
 import { returnToWorkDate } from './leave';
 
@@ -366,8 +367,8 @@ export function downloadLeavePdf(
   doc.setTextColor(...MUTED);
   doc.text(
     approvedForm
-      ? `${leave.ref}  ·  APPROVED  ·  Generated ${dmy(new Date().toISOString().slice(0, 10))}  ·  This is the approved leave form. HR keeps the original in the employee file.`
-      : `${leave.ref}  ·  Generated ${dmy(new Date().toISOString().slice(0, 10))}  ·  Valid only when signed by the employee and approved by all parties above. HR keeps the original in the employee file.`,
+      ? `${leave.ref}  ·  APPROVED  ·  Generated ${dmy(todayISO())}  ·  This is the approved leave form. HR keeps the original in the employee file.`
+      : `${leave.ref}  ·  Generated ${dmy(todayISO())}  ·  Valid only when signed by the employee and approved by all parties above. HR keeps the original in the employee file.`,
     left,
     Math.min(y, 288),
     { maxWidth: width },

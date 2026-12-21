@@ -10,6 +10,7 @@ import { LEAVE_TYPES } from '../types';
 import {
   balanceForLeave,
   computeDays,
+  countLeaveDays,
   findOverlap,
   leaveApprovalStage,
   leaveChainFor,
@@ -19,7 +20,8 @@ import {
   statusFromLeaveChain,
 } from '../lib/leave';
 import { deleteLeave, saveLeave, updateStaffRequest } from '../lib/firestore';
-import { todayISO, nowISO } from '../lib/dates';
+import { todayISO, nowISO, dateInputValue, dubaiDate, formatDMY, formatLeaveDate, workingWeekMode } from '../lib/dates';
+import { DateInput } from '../components/DateInput';
 import { downloadLeavePdf } from '../lib/pdfLeave';
 import { EmployeePicker } from '../components/EmployeePicker';
 
@@ -50,7 +52,7 @@ const blank = (empCode = '', empName = ''): Leave => ({
   start: todayISO(),
   end: todayISO(),
   days: 1,
-  countMode: 'Working days (Sun–Thu)',
+  countMode: 'Calendar days',
   createdAt: nowISO(),
 });
 
@@ -89,8 +91,8 @@ export function LeavesView({
       const emp = employees.find((e) => e.code === presetEmp);
       if (emp) {
         const l = blank(emp.code, emp.name);
-        l.countMode = config.leaveCount;
-        const c = computeDays(l.start, l.end, config.leaveCount);
+        l.countMode = 'Calendar days';
+        const c = computeDays(l.start, l.end, 'Calendar days');
         l.days = c.days;
         setEditing(l);
         setPrev(null);
@@ -180,8 +182,10 @@ export function LeavesView({
 
   const recalc = (l: Leave): Leave => {
     const mode = (l.countMode as typeof config.leaveCount) || config.leaveCount;
-    const c = computeDays(l.start, l.end, mode);
-    return { ...l, days: c.days, countMode: mode };
+    const start = dateInputValue(l.start) || l.start;
+    const end = dateInputValue(l.end) || l.end;
+    const c = computeDays(start, end, mode);
+    return { ...l, start, end, days: c.days, countMode: mode };
   };
 
   const validate = (l: Leave): string | null => {
@@ -644,7 +648,7 @@ export function LeavesView({
                 <tr key={l.ref}>
                   <td>{l.empName}</td>
                   <td>{l.type}</td>
-                  <td>{returnToWorkDate(l.end, (l.countMode as typeof config.leaveCount) || config.leaveCount)}</td>
+                  <td>{formatDMY(returnToWorkDate(l.end, (l.countMode as typeof config.leaveCount) || config.leaveCount))}</td>
                   <td className={!l.cover ? 'warn' : ''}>{l.coverName || l.cover || 'No cover'}</td>
                 </tr>
               ))}
@@ -664,7 +668,7 @@ export function LeavesView({
               return (
                 <div key={s.req.id} className="row" style={{ justifyContent: 'space-between' }}>
                   <div>
-                    <strong>{s.empName}</strong> · {s.req.type} · {s.req.start}–{s.req.end}
+                    <strong>{s.empName}</strong> · {s.req.type} · {formatDMY(s.req.start)}–{formatDMY(s.req.end)}
                     <div className="muted">{s.req.leaveRef || 'No desk record yet'}</div>
                   </div>
                   {stillOpen && user && (
@@ -697,7 +701,7 @@ export function LeavesView({
                 style={{ justifyContent: 'space-between' }}
               >
                 <div>
-                  <strong>{s.empName}</strong> · {s.req.type} · {s.req.start}–{s.req.end} ({s.req.days}d)
+                  <strong>{s.empName}</strong> · {s.req.type} · {formatDMY(s.req.start)}–{formatDMY(s.req.end)} ({s.req.days}d)
                   <div className="muted">{s.req.reason}</div>
                 </div>
                 <div className="row">
@@ -717,7 +721,7 @@ export function LeavesView({
                       l.handover = s.req.handover;
                       l.coverName = s.req.cover;
                       l.fromReq = `portal/${s.uid}/req/${s.req.id}`;
-                      l.countMode = config.leaveCount;
+                      l.countMode = 'Calendar days';
                       setEditing(recalc(l));
                       setPrev(null);
                     }}
@@ -773,7 +777,7 @@ export function LeavesView({
           className="btn primary"
           onClick={() => {
             const l = blank();
-            l.countMode = config.leaveCount;
+            l.countMode = 'Calendar days';
             setEditing(recalc(l));
             setPrev(null);
           }}
@@ -814,8 +818,8 @@ export function LeavesView({
                 </td>
                 <td>{l.empName}</td>
                 <td>{l.type}</td>
-                <td>{l.start}</td>
-                <td>{l.end}</td>
+                <td>{formatDMY(l.start)}</td>
+                <td>{formatDMY(l.end)}</td>
                 <td>{l.days}</td>
                 <td>{l.coverName || l.cover}</td>
                 <td>
@@ -922,6 +926,7 @@ export function LeavesView({
               const emp = employees.find((e) => e.code === editing.emp);
               const cover = employees.find((e) => e.code === editing.cover);
               const mode = (editing.countMode as typeof config.leaveCount) || config.leaveCount;
+              const workDays = countLeaveDays(editing.start, editing.end, workingWeekMode(config.office?.week));
               const ret = returnToWorkDate(editing.end, mode);
               return (
                 <div className="leave-doc">
@@ -939,7 +944,7 @@ export function LeavesView({
                         <span>Ref</span> {editing.ref}
                       </div>
                       <div>
-                        <span>Date</span> {editing.createdAt?.slice(0, 10) || editing.start}
+                        <span>Date</span> {formatDMY(dubaiDate(editing.createdAt) || editing.start)}
                       </div>
                       <label className="leave-doc-status">
                         Status
@@ -1048,19 +1053,19 @@ export function LeavesView({
                     <div className="form-grid">
                       <label>
                         First day of leave
-                        <input
-                          type="date"
+                        <DateInput
                           value={editing.start}
-                          onChange={(e) => setEditing(recalc({ ...editing, start: e.target.value }))}
+                          onChange={(start) => setEditing(recalc({ ...editing, start }))}
                         />
+                        <span className="date-picked">{formatLeaveDate(editing.start)}</span>
                       </label>
                       <label>
                         Last day of leave
-                        <input
-                          type="date"
+                        <DateInput
                           value={editing.end}
-                          onChange={(e) => setEditing(recalc({ ...editing, end: e.target.value }))}
+                          onChange={(end) => setEditing(recalc({ ...editing, end }))}
                         />
+                        <span className="date-picked">{formatLeaveDate(editing.end)}</span>
                       </label>
                       <label>
                         Counting mode
@@ -1083,17 +1088,25 @@ export function LeavesView({
                       <label>
                         Total days
                         <input value={editing.days} readOnly />
+                        <span className="date-picked">
+                          Total days {editing.days}. Working days {workDays}.
+                        </span>
+                      </label>
+                      <label>
+                        Working days
+                        <input value={workDays} readOnly />
+                        <span className="date-picked">Working days in this leave: {workDays}</span>
                       </label>
                       <label>
                         Return to work on
-                        <input value={ret} readOnly />
+                        <input value={formatDMY(ret)} readOnly />
                       </label>
                       <label>
                         Actual return
-                        <input
-                          type="date"
+                        <DateInput
                           value={editing.returned || ''}
-                          onChange={(e) => setEditing({ ...editing, returned: e.target.value })}
+                          allowEmpty
+                          onChange={(returned) => setEditing({ ...editing, returned })}
                         />
                       </label>
                     </div>

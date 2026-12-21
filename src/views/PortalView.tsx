@@ -25,11 +25,12 @@ import type {
   StaffResignation,
   StaffRequest,
 } from '../types';
-import { DEFAULT_CONFIG, LEAVE_TYPES } from '../types';
-import { computeDays, findOverlap, makeLeaveRef, returnToWorkDate } from '../lib/leave';
+import { LEAVE_TYPES } from '../types';
+import { computeDays, countLeaveDays, findOverlap, makeLeaveRef, returnToWorkDate } from '../lib/leave';
 import { makeSeparationRef } from '../lib/separation';
 import { effectivePunch, hoursWorked } from '../lib/attendance';
-import { nowHM, nowISO, todayISO } from '../lib/dates';
+import { nowHM, nowISO, todayISO, dubaiDate, formatDMY, formatLeaveDate, workingWeekMode } from '../lib/dates';
+import { DateInput } from '../components/DateInput';
 import { downloadLeavePdf } from '../lib/pdfLeave';
 import { downloadSeparationPdf } from '../lib/pdfSeparation';
 import { uploadStaffPhoto } from '../lib/photoUpload';
@@ -62,7 +63,7 @@ function approvalLine(r: StaffRequest): string {
 
 export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } = {}) {
   const { user, profile } = useAuth();
-  const { employees } = useData();
+  const { employees, config } = useData();
   const [portal, setPortal] = useState<PortalDoc>({});
   const [reqs, setReqs] = useState<StaffRequest[]>([]);
   const [resignReqs, setResignReqs] = useState<StaffResignation[]>([]);
@@ -170,7 +171,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
   const today = todayISO();
   const ym = today.slice(0, 7);
   const dd = today.slice(8, 10);
-  const mode = (portal.sum?.countingMode as typeof DEFAULT_CONFIG.leaveCount) || DEFAULT_CONFIG.leaveCount;
+  const mode = 'Calendar days' as const;
   const sum = portal.sum;
 
   useEffect(() => {
@@ -226,6 +227,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
   }, [sum?.mobile, resignContact]);
 
   const daysInfo = useMemo(() => computeDays(start, end, mode), [start, end, mode]);
+  const workDays = countLeaveDays(start, end, workingWeekMode(config.office?.week));
   const ret = returnToWorkDate(end, mode);
   const bal = sum?.balance;
   const thisReq = type === 'Annual Leave' ? daysInfo.days : 0;
@@ -809,19 +811,29 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
             <div className="form-grid">
               <label>
                 First day of leave
-                <input type="date" min={today} value={start} onChange={(e) => setStart(e.target.value)} />
+                <DateInput min={today} value={start} onChange={setStart} />
+                <span className="date-picked">{formatLeaveDate(start)}</span>
               </label>
               <label>
                 Last day of leave
-                <input type="date" min={today} value={end} onChange={(e) => setEnd(e.target.value)} />
+                <DateInput min={today} value={end} onChange={setEnd} />
+                <span className="date-picked">{formatLeaveDate(end)}</span>
               </label>
               <label>
                 Total days
                 <input value={daysInfo.days} readOnly />
+                <span className="date-picked">
+                  Total days {daysInfo.days}. Working days {workDays}.
+                </span>
+              </label>
+              <label>
+                Working days
+                <input value={workDays} readOnly />
+                <span className="date-picked">Working days in this leave: {workDays}</span>
               </label>
               <label>
                 Return to work on
-                <input value={ret} readOnly />
+                <input value={formatDMY(ret)} readOnly />
               </label>
             </div>
             <label>
@@ -1124,7 +1136,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
             <div key={r.id} className="row" style={{ justifyContent: 'space-between' }}>
               <div>
                 <div>
-                  {r.createdAt?.slice(0, 10)} · {r.type} · {r.start}–{r.end} ({r.days}d)
+                  {formatDMY(dubaiDate(r.createdAt))} · {r.type} · {formatDMY(r.start)}–{formatDMY(r.end)} ({r.days}d)
                 </div>
                 <span
                   className={`pill ${
@@ -1282,7 +1294,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
         <h3>My leave record {bal?.year}</h3>
         {(sum?.leaves || []).map((l) => (
           <div key={l.ref}>
-            {l.ref} · {l.type} · {l.start}–{l.end} · {l.status}
+            {l.ref} · {l.type} · {formatDMY(l.start)}–{formatDMY(l.end)} · {l.status}
           </div>
         ))}
       </div>}
@@ -1329,7 +1341,7 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
               <p className="muted" style={{ margin: 0 }}>
                 {cancelAsk.leaveRef || 'Leave request'} · {sum?.name || 'You'} · {cancelAsk.type}
                 <br />
-                {cancelAsk.start} to {cancelAsk.end} ({cancelAsk.days} days) · {cancelAsk.status}
+                {formatDMY(cancelAsk.start)} to {formatDMY(cancelAsk.end)} ({cancelAsk.days} days) · {cancelAsk.status}
                 <br />
                 Requested by {sum?.name || 'you'}
               </p>

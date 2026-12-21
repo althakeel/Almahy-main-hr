@@ -472,7 +472,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     cur: ['AED', 'EGP', 'USD', 'INR', 'PKR', 'PHP'],
   },
   leaveEnt: 30,
-  leaveCount: 'Working days (Sun–Thu)',
+  leaveCount: 'Calendar days',
   leaveSoon: 7,
   office: { start: '09:00', end: '18:00', grace: 15, week: 'Working days (Sun–Thu)' },
 };

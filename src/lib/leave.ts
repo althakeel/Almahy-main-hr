@@ -126,7 +126,7 @@ export function yearBalance(emp: Employee, all: Leave[], defaultEnt: number, yea
 
 export function computeDays(start: string, end: string, mode: CountMode): { days: number; error?: string } {
   const days = countLeaveDays(start, end, mode);
-  if (days === 0) return { days: 0, error: 'This period has no working days' };
+  if (days === 0) return { days: 0, error: 'This period has no days' };
   return { days };
 }
 

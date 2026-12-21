@@ -4,7 +4,49 @@ import type { CountMode } from '../types';
 export const TZ = 'Asia/Dubai';
 
 export function todayISO(): string {
-  return format(new Date(new Date().toLocaleString('en-US', { timeZone: TZ })), 'yyyy-MM-dd');
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+/** HTML date inputs need YYYY-MM-DD. Day-first text such as 21/12/2026 is accepted. */
+export function dateInputValue(v: unknown): string {
+  return parseFlexibleDate(v) || '';
+}
+
+/** Show a stored date as day/month/year, the way it is read in the UAE. */
+export function formatDMY(iso?: string): string {
+  const v = dateInputValue(iso);
+  if (!v) return '';
+  const [y, m, d] = v.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+export function formatLeaveDate(iso?: string): string {
+  const v = dateInputValue(iso);
+  if (!v) return '';
+  try {
+    return format(parseISO(v), 'EEE dd/MM/yyyy');
+  } catch {
+    return formatDMY(v);
+  }
+}
+
+/** Calendar date in Dubai for a saved timestamp. UTC dates can be the previous day before 4am. */
+export function dubaiDate(iso?: string): string {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return dateInputValue(iso);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(t));
 }
 
 export function nowISO(): string {
@@ -12,8 +54,12 @@ export function nowISO(): string {
 }
 
 export function nowHM(): string {
-  const d = new Date(new Date().toLocaleString('en-US', { timeZone: TZ }));
-  return format(d, 'HH:mm');
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date());
 }
 
 export function daysLeft(expiry?: string, today = todayISO()): number | null {
@@ -31,6 +77,13 @@ function isWeekend(date: Date, mode: CountMode): boolean {
   if (mode === 'Working days (Sun–Thu)') return d === 5 || d === 6;
   if (mode === 'Working days (Sat–Thu)') return d === 5;
   return false;
+}
+
+export function workingWeekMode(week?: string): CountMode {
+  if (week === 'Working days (Mon–Fri)' || week === 'Working days (Sun–Thu)' || week === 'Working days (Sat–Thu)') {
+    return week;
+  }
+  return 'Working days (Sun–Thu)';
 }
 
 export function countLeaveDays(start: string, end: string, mode: CountMode): number {

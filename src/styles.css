@@ -2997,6 +2997,16 @@ code {
   color: #8a3a3a;
 }
 
+.date-picked {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #3d4a46;
+}
+
 .leave-doc-foot {
   margin: 1rem 0 0;
   font-size: 0.72rem;
