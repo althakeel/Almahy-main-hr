@@ -1306,6 +1306,7 @@ export function LeavesView({
                                       )) ||
                                 (canEdit ? '— tap to decide —' : '________')}
                             </div>
+                            <div className="muted">Signature ________</div>
                             <div className="muted">Date {ap?.at || '____'}</div>
                             {lockedHint && !ap?.decision && (
                               <div className="muted">{lockedHint}</div>

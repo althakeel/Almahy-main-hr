@@ -956,7 +956,8 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
                     <span>☐ Rejected</span>
                   </div>
                   <div className="muted">Name {name || '________'}</div>
-                  <div className="muted">Signature ____ · Date ____</div>
+                  <div className="muted">Signature ________</div>
+                  <div className="muted">Date ____</div>
                 </div>
               ))}
             </div>
@@ -1129,7 +1130,8 @@ export function PortalView({ screen = 'desk' }: { screen?: 'desk' | 'profile' } 
                     <span>☐ Rejected</span>
                   </div>
                   <div className="muted">Name ________</div>
-                  <div className="muted">Signature ____ · Date ____</div>
+                  <div className="muted">Signature ________</div>
+                  <div className="muted">Date ____</div>
                 </div>
               ))}
             </div>

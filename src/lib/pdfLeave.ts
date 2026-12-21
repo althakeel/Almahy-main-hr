@@ -325,7 +325,7 @@ export function buildLeavePdf(
   ];
   const gap = 2;
   const boxW = (width - gap * 2) / 3;
-  const boxH = 26;
+  const boxH = 32;
   ensure(boxH + 8);
   roles.forEach((role, i) => {
     const x = left + i * (boxW + gap);
@@ -360,11 +360,13 @@ export function buildLeavePdf(
     underline(x + 2, x + boxW - 2, y + 16.8);
     doc.setTextColor(...MUTED);
     doc.setFontSize(6.2);
-    doc.text('Date', x + 2, y + 20.4);
+    doc.text('Signature', x + 2, y + 20.6);
+    underline(x + 2, x + boxW - 2, y + 23.4);
+    doc.text('Date', x + 2, y + 27);
     doc.setTextColor(...INK);
     doc.setFontSize(7.2);
-    doc.text(dmy(signedAt) || '', x + 2, y + 23.2);
-    underline(x + 2, x + boxW - 2, y + 24);
+    doc.text(dmy(signedAt) || '', x + 2, y + 29.6);
+    underline(x + 2, x + boxW - 2, y + 30.4);
   });
   y += boxH + 4;
 
