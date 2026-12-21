@@ -321,6 +321,10 @@ export function EmployeesView({
   const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
   const [docBusy, setDocBusy] = useState<string | null>(null);
   const [localDocs, setLocalDocs] = useState<Record<string, { url: string; kind: 'pdf' | 'image' }>>({});
+  const editingRef = useRef<Employee | null>(null);
+  editingRef.current = editing;
+  const vtypeInputRef = useRef<HTMLInputElement>(null);
+  const [vtypeManual, setVtypeManual] = useState(false);
   const [preview, setPreview] = useState<{ title: string; url: string; kind: 'pdf' | 'image' | 'link' } | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
 
@@ -369,7 +373,16 @@ export function EmployeesView({
       URL.revokeObjectURL(blobUrl);
       setDirty(true);
       try {
-        await saveEmployeeFileUrl(code, busyKey, data.url, user.uid);
+        await saveEmployeeFileUrl(code, busyKey, data.url, user.uid, label);
+        const latest = editingRef.current;
+        if (latest && latest.code === code) {
+          const docs = (latest.docs || []).map((row) => (row.id === busyKey ? { ...row, url: data.url } : row));
+          const next = busyKey.startsWith('f_')
+            ? { ...latest, [busyKey]: data.url }
+            : { ...latest, docs };
+          editingRef.current = next;
+          await saveEmployee(next, user.uid, latest);
+        }
         setToast({ message: 'Uploaded and saved on this employee.', kind: 'ok' });
       } catch {
         setToast({ message: 'Uploaded. Save the employee to keep this file.', kind: 'ok' });
@@ -390,6 +403,7 @@ export function EmployeesView({
     setBaseline(JSON.stringify(copy));
     setDirty(asNew);
     setErr(null);
+    setVtypeManual(copy.spons === 'Outside Group');
   }, []);
 
   useEffect(() => {
@@ -1112,7 +1126,14 @@ export function EmployeesView({
               </label>
               <label>
                 Visa sponsor
-                <select value={editing.spons || ''} onChange={(e) => setEditing({ ...editing, spons: e.target.value })}>
+                <select
+                  value={editing.spons || ''}
+                  onChange={(e) => {
+                    const spons = e.target.value;
+                    setEditing({ ...editing, spons });
+                    setVtypeManual(spons === 'Outside Group');
+                  }}
+                >
                   <option value="">No information</option>
                   {withSelectOptions(config.lists?.companies || [], editing.spons).map((c) => (
                     <option key={c}>{c}</option>
@@ -1122,13 +1143,68 @@ export function EmployeesView({
               </label>
               <label>
                 Visa type
-                <select value={editing.vtype || ''} onChange={(e) => setEditing({ ...editing, vtype: e.target.value })}>
-                  <option value="">No information</option>
-                  {withSelectOptions(config.lists?.vtype || [], editing.vtype).map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-                <EmptyHint show={isBlank(editing.vtype)} />
+                {editing.spons === 'Outside Group' ? (
+                  <div className="visa-type-edit">
+                    <select
+                      value={
+                        (config.lists?.vtype || []).includes(editing.vtype || '')
+                          ? editing.vtype || ''
+                          : editing.vtype
+                            ? '__custom__'
+                            : ''
+                      }
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (next === '__custom__') {
+                          setVtypeManual(true);
+                          queueMicrotask(() => vtypeInputRef.current?.focus());
+                          return;
+                        }
+                        setEditing({ ...editing, vtype: next });
+                        setVtypeManual(next === '');
+                      }}
+                    >
+                      <option value="">No information</option>
+                      {(config.lists?.vtype || []).map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                      <option value="__custom__">Type manually</option>
+                    </select>
+                    <div className="visa-type-row">
+                      <input
+                        ref={vtypeInputRef}
+                        value={editing.vtype === '__custom__' ? '' : editing.vtype || ''}
+                        placeholder="Type the visa type"
+                        onChange={(e) => {
+                          setVtypeManual(true);
+                          setEditing({ ...editing, vtype: e.target.value });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn ghost visa-type-edit-btn"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setVtypeManual(true);
+                          queueMicrotask(() => {
+                            vtypeInputRef.current?.focus();
+                            vtypeInputRef.current?.select();
+                          });
+                        }}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <select value={editing.vtype || ''} onChange={(e) => setEditing({ ...editing, vtype: e.target.value })}>
+                    <option value="">No information</option>
+                    {withSelectOptions(config.lists?.vtype || [], editing.vtype).map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                )}
+                <EmptyHint show={isBlank(editing.vtype) && editing.spons !== 'Outside Group'} />
               </label>
               <label>
                 Duty start

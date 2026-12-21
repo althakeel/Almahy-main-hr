@@ -125,6 +125,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const hadLocal = applyLocalCache(setEmployees, setFamily, setQuotas, setDataSource);
 
     const onImported = () => {
+      // The sheet snapshot must not replace staff records already saved in Firebase.
+      if (firestoreStaff.current) return;
       applyLocalCache(setEmployees, setFamily, setQuotas, setDataSource);
       setSheetSyncNote('Loaded from Google Sheet');
     };

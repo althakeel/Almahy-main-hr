@@ -287,6 +287,7 @@ export async function saveEmployeeFileUrl(
   key: string,
   url: string,
   by: string,
+  label?: string,
 ): Promise<void> {
   const ref = doc(db, 'employees', code);
   const now = nowISO();
@@ -295,10 +296,10 @@ export async function saveEmployeeFileUrl(
     return;
   }
   const snap = await getDoc(ref);
-  const docs = Array.isArray(snap.data()?.docs) ? [...(snap.data()?.docs as { id?: string; url?: string }[])] : [];
+  const docs = Array.isArray(snap.data()?.docs) ? [...(snap.data()?.docs as { id?: string; label?: string; url?: string }[])] : [];
   const at = docs.findIndex((row) => row.id === key);
-  if (at < 0) return;
-  docs[at] = { ...docs[at], url };
+  if (at < 0) docs.push({ id: key, label: label || 'Document', url });
+  else docs[at] = { ...docs[at], url };
   await updateDoc(ref, { docs, updatedAt: now, updatedBy: by });
 }
 
