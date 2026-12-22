@@ -54,8 +54,13 @@ export async function getAdminAuth(): Promise<AdminAuth | null> {
   try {
     const sa = loadServiceAccount();
     if (!sa) {
+      console.error('Firebase Admin: service account missing or unreadable');
       cachedAuth = null;
       return null;
+    }
+    if (typeof sa.private_key === 'string') sa.private_key = sa.private_key.replace(/\\n/g, '\n');
+    if (sa.project_id && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID && sa.project_id !== process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
+      console.error('Firebase Admin: client and service account projects differ');
     }
     const { cert, getApps, initializeApp } = await import('firebase-admin/app');
     const { getAuth } = await import('firebase-admin/auth');
@@ -64,8 +69,8 @@ export async function getAdminAuth(): Promise<AdminAuth | null> {
     }
     cachedAuth = getAuth() as unknown as AdminAuth;
     return cachedAuth;
-  } catch (e) {
-    console.error('Firebase Admin init failed', e);
+  } catch {
+    console.error('Firebase Admin init failed');
     cachedAuth = null;
     return null;
   }

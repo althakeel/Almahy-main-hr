@@ -27,33 +27,46 @@ const FILE_PREFIX: Record<string, string> = {
   contract: 'f_con',
 };
 
-async function callerIsHr(req: Request) {
-  const header = req.headers.get('authorization') || '';
-  const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';
+function failure(stage: string, status: number, error: string) {
+  console.error('employee-doc', stage, status);
+  return NextResponse.json({ ok: false, error }, { status });
+}
+
+async function authorize(req: Request) {
+  const token = req.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token) return failure('missing-token', 401, 'Sign in again to access documents.');
   const auth = await getAdminAuth();
-  if (!auth || !idToken) return null;
-  const caller = await auth.verifyIdToken(idToken);
-  const { getFirestore } = await import('firebase-admin/firestore');
-  const profile = await getFirestore().collection('users').doc(caller.uid).get();
-  const role = String(profile.data()?.role || '');
-  if (role !== 'hr' && role !== 'owner' && !isSuperAdminEmail(caller.email)) return null;
-  return caller;
+  if (!auth) return failure('admin-init', 503, 'Document authentication is unavailable.');
+  const caller = await auth.verifyIdToken(token).catch(() => null);
+  if (!caller) return failure('token-verification', 401, 'Could not verify your session. Sign in again.');
+  try {
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const profile = await getFirestore().collection('users').doc(caller.uid).get();
+    const role = profile.data()?.role;
+    if (role !== 'hr' && role !== 'owner' && !isSuperAdminEmail(caller.email)) {
+      return failure('role-denied', 403, 'HR or Owner access is required.');
+    }
+    return null;
+  } catch {
+    return failure('profile-read', 503, 'Could not check document permissions.');
+  }
 }
 
 export async function GET(req: Request) {
   try {
-    const caller = await callerIsHr(req);
-    if (!caller) return NextResponse.json({ ok: false, error: 'Only HR can load employee documents.' }, { status: 401 });
+    const denied = await authorize(req);
+    if (denied) return denied;
     const empCode = new URL(req.url).searchParams.get('empCode')?.trim().replace(/[^\w.-]+/g, '_') || '';
     const privateKey = (process.env.IMAGEKIT_PRIVATE_KEY || '').trim();
-    if (!empCode || !privateKey) return NextResponse.json({ ok: true, files: {} });
+    if (!empCode) return NextResponse.json({ ok: false, error: 'Employee code required.' }, { status: 400 });
+    if (!privateKey) return failure('storage-config', 503, 'Document storage is unavailable.');
     const listed = await fetch(
       `https://api.imagekit.io/v1/files?path=${encodeURIComponent(`/employees/${empCode}`)}&limit=100&sort=DESC_CREATED`,
       { headers: { Authorization: `Basic ${Buffer.from(`${privateKey}:`).toString('base64')}` } },
     );
-    const rows = (await listed.json().catch(() => [])) as { name?: string; url?: string; createdAt?: string }[];
+    const rows = (await listed.json()) as { name?: string; url?: string; createdAt?: string }[];
     const files: Record<string, string> = {};
-    if (!Array.isArray(rows)) return NextResponse.json({ ok: true, files });
+    if (!listed.ok || !Array.isArray(rows)) return failure('storage-list', 502, 'Could not list employee documents.');
     const sorted = [...rows].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     for (const row of sorted) {
       const name = (row.name || '').toLowerCase();
@@ -63,31 +76,16 @@ export async function GET(req: Request) {
       if (!prefix || files[FILE_PREFIX[prefix]]) continue;
       files[FILE_PREFIX[prefix]] = url;
     }
-    return NextResponse.json({ ok: true, files });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: e instanceof Error ? e.message : 'Could not load documents' },
-      { status: 500 },
-    );
+    return NextResponse.json({ ok: true, files }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    return failure('storage-list', 502, 'Could not load employee documents.');
   }
 }
 
 export async function POST(req: Request) {
   try {
-    const header = req.headers.get('authorization') || '';
-    const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';
-    const auth = await getAdminAuth();
-    if (!auth || !idToken) {
-      return NextResponse.json({ ok: false, error: 'Sign in again, then upload the document.' }, { status: 401 });
-    }
-    const caller = await auth.verifyIdToken(idToken);
-    const { getFirestore } = await import('firebase-admin/firestore');
-    const profile = await getFirestore().collection('users').doc(caller.uid).get();
-    const role = String(profile.data()?.role || '');
-    if (role !== 'hr' && role !== 'owner' && !isSuperAdminEmail(caller.email)) {
-      return NextResponse.json({ ok: false, error: 'Only HR can upload employee documents.' }, { status: 403 });
-    }
-
+    const denied = await authorize(req);
+    if (denied) return denied;
     const incoming = await req.formData();
     const uploadedFile = incoming.get('file');
     if (!(uploadedFile instanceof File)) {
@@ -108,7 +106,7 @@ export async function POST(req: Request) {
 
     const privateKey = (process.env.IMAGEKIT_PRIVATE_KEY || '').trim();
     if (!privateKey) {
-      return NextResponse.json({ ok: false, error: 'ImageKit is not configured on the server.' }, { status: 500 });
+      return failure('storage-config', 503, 'Document storage is unavailable.');
     }
 
     const slug = String(incoming.get('label') || 'document').toLowerCase().replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'document';
@@ -126,16 +124,10 @@ export async function POST(req: Request) {
     });
     const data = (await uploaded.json().catch(() => ({}))) as { url?: string; message?: string };
     if (!uploaded.ok || !data.url?.startsWith('https://')) {
-      return NextResponse.json(
-        { ok: false, error: data.message || 'ImageKit did not accept the file.' },
-        { status: 502 },
-      );
+      return failure('storage-upload', 502, 'ImageKit did not accept the file.');
     }
     return NextResponse.json({ ok: true, url: data.url });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: e instanceof Error ? e.message : 'Could not upload the document' },
-      { status: 500 },
-    );
+  } catch {
+    return failure('storage-upload', 502, 'Could not upload the document.');
   }
 }

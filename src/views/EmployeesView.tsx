@@ -320,7 +320,7 @@ export function EmployeesView({
   const [baseline, setBaseline] = useState<string>('');
   const [toast, setToast] = useState<{ message: string; kind: 'ok' | 'error' } | null>(null);
   const [docBusy, setDocBusy] = useState<string | null>(null);
-  const [localDocs, setLocalDocs] = useState<Record<string, { url: string; kind: 'pdf' | 'image' }>>({});
+  const [failedDoc, setFailedDoc] = useState<string | null>(null);
   const editingRef = useRef<Employee | null>(null);
   editingRef.current = editing;
   const vtypeInputRef = useRef<HTMLInputElement>(null);
@@ -329,7 +329,11 @@ export function EmployeesView({
   const clearToast = useCallback(() => setToast(null), []);
 
   const uploadEmployeeFile = async (file: File, busyKey: string, label: string, apply: (url: string) => void) => {
-    if (!user || !editing) return;
+    if (!user || !editing || docBusy || saving) return;
+    if (failedDoc && failedDoc !== busyKey) {
+      setToast({ message: 'Retry the failed document first or reopen the employee.', kind: 'error' });
+      return;
+    }
     const code = editing.code.trim();
     if (!code) {
       setToast({ message: 'Enter the employee code before uploading a document.', kind: 'error' });
@@ -344,12 +348,6 @@ export function EmployeesView({
       setToast({ message: 'The file must be under 8 MB.', kind: 'error' });
       return;
     }
-    const blobUrl = URL.createObjectURL(file);
-    setLocalDocs((current) => {
-      const previous = current[busyKey]?.url;
-      if (previous?.startsWith('blob:')) URL.revokeObjectURL(previous);
-      return { ...current, [busyKey]: { url: blobUrl, kind: info.kind } };
-    });
     setDocBusy(busyKey);
     try {
       const token = await user.getIdToken();
@@ -362,33 +360,32 @@ export function EmployeesView({
         headers: { Authorization: `Bearer ${token}` },
         body: form,
       });
-      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
-      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || 'Could not upload the document');
+      if (res.status === 413) throw new Error('Upload too large for the server. Choose a smaller file.');
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok || typeof data.url !== 'string' || !data.url.startsWith('https://')) {
+        throw new Error(data?.error || 'Document upload failed (HTTP ' + res.status + ').');
+      }
+      if (editingRef.current?.code.trim() !== code) return;
       apply(data.url);
-      setLocalDocs((current) => {
-        const next = { ...current };
-        delete next[busyKey];
-        return next;
-      });
-      URL.revokeObjectURL(blobUrl);
-      setDirty(true);
+      setFailedDoc(null);
+      setErr(null);
+      if (isNew) {
+        setToast({ message: 'File uploaded. Save the new employee to attach it.', kind: 'ok' });
+        return;
+      }
       try {
         await saveEmployeeFileUrl(code, busyKey, data.url, user.uid, label);
-        const latest = editingRef.current;
-        if (latest && latest.code === code) {
-          const docs = (latest.docs || []).map((row) => (row.id === busyKey ? { ...row, url: data.url } : row));
-          const next = busyKey.startsWith('f_')
-            ? { ...latest, [busyKey]: data.url }
-            : { ...latest, docs };
-          editingRef.current = next;
-          await saveEmployee(next, user.uid, latest);
-        }
         setToast({ message: 'Uploaded and saved on this employee.', kind: 'ok' });
       } catch {
-        setToast({ message: 'Uploaded. Save the employee to keep this file.', kind: 'ok' });
+        const message = 'File uploaded but Firestore could not save the link. Click Save to retry.';
+        setErr(message);
+        setToast({ message, kind: 'error' });
       }
     } catch (e) {
-      setToast({ message: e instanceof Error ? e.message : 'Could not upload the document', kind: 'error' });
+      const message = e instanceof Error ? e.message : 'Document upload failed.';
+      setFailedDoc(busyKey);
+      setErr(message);
+      setToast({ message, kind: 'error' });
     } finally {
       setDocBusy(null);
     }
@@ -396,6 +393,7 @@ export function EmployeesView({
 
   const openEmployee = useCallback((e: Employee, asNew = false) => {
     const copy = { ...e };
+    setFailedDoc(null);
     setEditing(copy);
     setDeskPin('');
     setPinChoice('keep');
@@ -424,8 +422,9 @@ export function EmployeesView({
         const res = await fetch(`/api/employee-doc?empCode=${encodeURIComponent(code)}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const data = (await res.json()) as { ok?: boolean; files?: Record<string, string> };
-        if (cancel || !data.ok || !data.files) return;
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; files?: Record<string, string>; error?: string } | null;
+        if (cancel) return;
+        if (!res.ok || !data?.ok || !data.files) throw new Error(data?.error || 'Could not load documents (HTTP ' + res.status + ').');
         const found = Object.entries(data.files).filter(([, url]) => url.startsWith('https://'));
         if (!found.length) return;
         setEditing((current) => {
@@ -441,11 +440,8 @@ export function EmployeesView({
           }
           return changed ? next : current;
         });
-        await Promise.all(
-          found.map(([key, url]) => saveEmployeeFileUrl(code, key, url, user.uid).catch(() => undefined)),
-        );
-      } catch {
-        /* the cards stay empty if ImageKit cannot be listed */
+      } catch (e) {
+        if (!cancel) setToast({ message: e instanceof Error ? e.message : 'Could not load documents.', kind: 'error' });
       }
     })();
     return () => {
@@ -507,7 +503,11 @@ export function EmployeesView({
   };
 
   const save = async () => {
-    if (!editing || !user || saving) return;
+    if (!editing || !user || saving || docBusy) return;
+    if (failedDoc) {
+      setErr('Retry the failed upload or reopen the employee to discard it before saving.');
+      return;
+    }
     const cleaned: Employee = {
       ...editing,
       code: editing.code.trim(),
@@ -558,6 +558,7 @@ export function EmployeesView({
         setPinChoice('keep');
       }
       setDirty(false);
+      setIsNew(false);
       setBaseline(JSON.stringify(cleaned));
       setEditing(cleaned);
       setToast({ message: isNew ? `Added ${name}` : 'Changes saved', kind: 'ok' });
@@ -857,7 +858,7 @@ export function EmployeesView({
               ? 'Create a new staff record'
               : undefined
         }
-        onClose={() => setEditing(null)}
+        onClose={() => { if (!docBusy) setEditing(null); }}
         footer={
           editing && (
             <div className="row">
@@ -871,7 +872,7 @@ export function EmployeesView({
                   {editing.verified ? 'Verified' : 'Verify'}
                 </button>
               )}
-              <button type="button" className="btn primary" disabled={saving} onClick={() => void save()}>
+              <button type="button" className="btn primary" disabled={!!docBusy || saving} onClick={() => void save()}>
                 {saving ? 'Saving…' : dirty ? 'Save changes' : 'Save'}
               </button>
               {!isNew && (
@@ -997,7 +998,7 @@ export function EmployeesView({
                 Code
                 <input
                   value={editing.code}
-                  disabled={!isNew}
+                  disabled={!isNew || !!docBusy || !!editing.docs?.some(row => row.url) || !!(editing.f_pass || editing.f_visa || editing.f_eid || editing.f_lab || editing.f_con)}
                   onChange={(e) => setEditing({ ...editing, code: e.target.value.trim() })}
                 />
               </label>
@@ -1371,17 +1372,16 @@ export function EmployeesView({
                 const storedFile =
                   (editing[fileKey] as string) ||
                   (storedLink.startsWith('http') && !isSheetLink(storedLink) ? storedLink : '');
-                const shown = localDocs[fileKey]?.url || storedFile;
+                const shown = storedFile;
                 return (
                   <DocFileCard
                     key={fileKey}
                     title={label}
                     url={shown}
-                    kindHint={localDocs[fileKey]?.kind}
                     busy={docBusy === fileKey}
                     onPreview={() => {
                       if (!shown) return;
-                      setPreview({ title: label, url: shown, kind: localDocs[fileKey]?.kind || docKind(shown) });
+                      setPreview({ title: label, url: shown, kind: docKind(shown) });
                     }}
                     onFile={(file) =>
                       void uploadEmployeeFile(file, fileKey, label, (url) =>
@@ -1457,13 +1457,12 @@ export function EmployeesView({
                         }}
                       />
                     }
-                    url={localDocs[doc.id]?.url || doc.url || ''}
-                    kindHint={localDocs[doc.id]?.kind}
+                    url={doc.url || ''}
                     busy={docBusy === doc.id}
                     onPreview={() => {
-                      const shown = localDocs[doc.id]?.url || doc.url || '';
+                      const shown = doc.url || '';
                       if (!shown) return;
-                      setPreview({ title: doc.label || 'Document', url: shown, kind: localDocs[doc.id]?.kind || docKind(shown) });
+                      setPreview({ title: doc.label || 'Document', url: shown, kind: docKind(shown) });
                     }}
                     onFile={(file) =>
                       void uploadEmployeeFile(file, doc.id, doc.label || 'Document', (url) => {
@@ -1571,7 +1570,7 @@ export function EmployeesView({
               </label>
             </div>
             <div className="row" style={{ marginTop: '0.35rem' }}>
-              <button type="button" className="btn primary" disabled={saving || !dirty} onClick={() => void save()}>
+              <button type="button" className="btn primary" disabled={!!docBusy || saving || !dirty} onClick={() => void save()}>
                 {saving ? 'Saving…' : 'Save changes'}
               </button>
               {dirty && <span className="muted">Save after choosing manager / HR</span>}

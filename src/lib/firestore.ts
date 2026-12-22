@@ -289,6 +289,7 @@ export async function saveEmployeeFileUrl(
   by: string,
   label?: string,
 ): Promise<void> {
+  if (!url.startsWith('https://')) throw new Error('A permanent document URL is required.');
   const ref = doc(db, 'employees', code);
   const now = nowISO();
   if ((EMPLOYEE_FILE_KEYS as readonly string[]).includes(key)) {
@@ -308,6 +309,10 @@ export async function saveEmployee(
   by: string,
   prev?: Employee | null,
 ): Promise<void> {
+  if ([...EMPLOYEE_FILE_KEYS.map(key => emp[key]), ...(emp.docs || []).map(row => row.url)]
+    .some(url => typeof url === 'string' && /^blob:/i.test(url.trim()))) {
+    throw new Error('Temporary document links cannot be saved. Upload the file again.');
+  }
   const ref = doc(db, 'employees', emp.code);
   const payload = cleanDoc({
     ...emp,
